@@ -21,6 +21,19 @@ spring:
   flyway:
     enabled: true
 
+github:
+  app:
+    app-id: ${GITHUB_APP_ID}
+    client-id: ${GITHUB_CLIENT_ID}
+    client-secret: ${GitHub_CLIENT_SECRET}
+    webhook-secret: ${GitHub_WEBHOOK_SECRET}
+    private-key-location: ${PRIVATE_KEY_LOCATION}
+
+vorix:
+  kafka:
+    topics:
+      analysis-request: vorix.analysis.requests
+
 logging:
   level:
     org.flywaydb: DEBUG
