@@ -91,11 +91,13 @@ public class GitHubInstallationServiceImpl implements GitHubInstallationService 
     @Override
     public void deleteInstallation(Long installationId) {
 
-        GitHubInstallation installation = getInstallation(installationId);
-
-        repository.delete(installation);
-
-        log.info("GitHub installation {} deleted.", installationId);
+        repository.findByGithubInstallationId(installationId).ifPresentOrElse(
+                installation -> {
+                    repository.delete(installation);
+                    log.info("GitHub installation {} deleted.", installationId);
+                },
+                () -> log.info("GitHub installation {} already deleted or absent; skipping idempotently.", installationId)
+        );
     }
 
     private GitHubInstallation getInstallation(Long installationId) {

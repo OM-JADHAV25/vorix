@@ -27,3 +27,9 @@ vorix:
   kafka:
     topics:
       analysis-request: vorix.analysis.requests
+  webhook:
+    recovery:
+      sweeper-enabled: false
+      inline-reclaim-enabled: true
+    outbox:
+      relay-enabled: false

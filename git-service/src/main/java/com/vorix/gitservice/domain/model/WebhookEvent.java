@@ -58,4 +58,17 @@ public class WebhookEvent {
     @Builder.Default
     @Column(name = "attempt_count", nullable = false)
     private int attemptCount = 0;
+
+    @Column(name = "locked_by", length = 128)
+    private String lockedBy;
+
+    @Column(name = "locked_at")
+    private LocalDateTime lockedAt;
+
+    @Column(name = "lease_expires_at")
+    private LocalDateTime leaseExpiresAt;
+
+    @Builder.Default
+    @Column(name = "fencing_token", nullable = false)
+    private long fencingToken = 0L;
 }

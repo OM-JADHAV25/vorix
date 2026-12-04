@@ -2,13 +2,14 @@ package com.vorix.gitservice.service.analysis.impl;
 
 import com.vorix.gitservice.domain.model.analysis.AnalysisContext;
 import com.vorix.gitservice.domain.model.event.AnalysisRequestedEvent;
+import com.vorix.gitservice.service.WebhookExecutionContext;
+import com.vorix.gitservice.service.WebhookLeaseHandle;
 import com.vorix.gitservice.service.analysis.AnalysisRequestService;
 import com.vorix.gitservice.service.event.AnalysisEventFactory;
 import com.vorix.gitservice.service.event.AnalysisEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-
 
 @Service
 @RequiredArgsConstructor
@@ -20,14 +21,21 @@ public class AnalysisRequestServiceImpl implements AnalysisRequestService {
 
     @Override
     public void requestAnalysis(AnalysisContext analysisContext) {
+        WebhookLeaseHandle leaseHandle = WebhookExecutionContext.current();
+        String deliveryId = leaseHandle != null ? leaseHandle.getDeliveryId() : null;
+        String idempotencyKey = deliveryId != null
+                ? deliveryId + ":ANALYSIS_REQUESTED:" + analysisContext.projectId()
+                : null;
 
-        AnalysisRequestedEvent event = analysisEventFactory.create(analysisContext);
+        AnalysisRequestedEvent event = analysisEventFactory.create(analysisContext, deliveryId, idempotencyKey);
 
         analysisEventPublisher.publish(event);
 
         log.info(
-                "Analysis request published for project {}",
-                analysisContext.projectId()
+                "Analysis request enqueued for project {} (eventId={}, deliveryId={})",
+                analysisContext.projectId(),
+                event.eventId(),
+                deliveryId
         );
     }
 }

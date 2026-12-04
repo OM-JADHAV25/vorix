@@ -9,6 +9,16 @@ public record AnalysisRequestedEvent(
         UUID eventId,
         String eventVersion,
         Instant createdAt,
-        AnalysisContext context
+        AnalysisContext context,
+        String deliveryId,
+        String idempotencyKey
 ) {
+    public AnalysisRequestedEvent(
+            UUID eventId,
+            String eventVersion,
+            Instant createdAt,
+            AnalysisContext context
+    ) {
+        this(eventId, eventVersion, createdAt, context, null, null);
+    }
 }

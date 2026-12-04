@@ -5,6 +5,14 @@ spring:
   profiles:
     active: dev
 
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 15000
+        request.timeout.ms: 5000
+
 management:
   endpoints:
     web:
@@ -14,3 +22,29 @@ management:
 github:
   webhook:
     secret: ${GITHUB_WEBHOOK_SECRET}
+
+vorix:
+  webhook:
+    recovery:
+      sweeper-enabled: true
+      inline-reclaim-enabled: true
+      lease-duration: 60s
+      heartbeat-interval: 20s
+      max-processing-duration: 5m
+      max-attempts: 5
+      max-consecutive-renewal-failures: 2
+      sweeper-batch-size: 20
+      sweeper-interval: 30s
+    outbox:
+      relay-enabled: true
+      lease-duration: 45s
+      kafka-send-timeout: 15s
+      lease-safety-margin: 15s
+      max-attempts: 10
+      batch-size: 20
+      poll-interval: 5s
+      retry-base-backoff: 5s
+      retry-max-backoff: 5m
+    github-http:
+      connect-timeout: 5s
+      read-timeout: 15s

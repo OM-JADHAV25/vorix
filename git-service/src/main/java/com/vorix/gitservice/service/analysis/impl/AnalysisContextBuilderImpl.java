@@ -5,6 +5,7 @@ import com.vorix.gitservice.domain.model.commit.CommitComparison;
 import com.vorix.gitservice.domain.model.commit.ChangedFile;
 import com.vorix.gitservice.domain.model.github.RepositoryMetadata;
 import com.vorix.gitservice.domain.model.repository.RepositoryFile;
+import com.vorix.gitservice.service.WebhookExecutionContext;
 import com.vorix.gitservice.service.analysis.AnalysisContextBuilder;
 import com.vorix.gitservice.service.analysis.filter.AnalysisFileFilter;
 import com.vorix.gitservice.service.commit.CommitService;
@@ -37,20 +38,25 @@ public class AnalysisContextBuilderImpl implements AnalysisContextBuilder {
 
         log.info("Building analysis context for repository {}/{}", owner, repository);
 
+        WebhookExecutionContext.checkOwnership();
         RepositoryMetadata repositoryMetadata = repositoryService.getRepository(installationId, owner, repository);
 
+        WebhookExecutionContext.checkOwnership();
         CommitComparison comparison = commitService.compareCommits(installationId, owner, repository, base, head);
 
         List<RepositoryFile> repositoryFiles = comparison.changedFiles()
                         .stream()
                         .filter(analysisFileFilter::shouldAnalyze)
-                        .map(file -> repositoryService.getRepositoryFile(
-                                installationId,
-                                owner,
-                                repository,
-                                file.path(),
-                                head
-                        ))
+                        .map(file -> {
+                            WebhookExecutionContext.checkOwnership();
+                            return repositoryService.getRepositoryFile(
+                                    installationId,
+                                    owner,
+                                    repository,
+                                    file.path(),
+                                    head
+                            );
+                        })
                         .toList();
 
         return new AnalysisContext(
