@@ -3,6 +3,12 @@ info:
   title: Vorix RFC 9457 Common Problem Details & Internal API Surface
   version: 1.0.0
 components:
+  securitySchemes:
+    bearerJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 SERVICE or DELEGATED JWT issued by auth-service and verified via JWKS.
   schemas:
     ProblemDetail:
       type: object
@@ -15,11 +21,37 @@ components:
         instance: { type: string }
         errorCode: { type: string }
         correlationId: { type: [string, "null"] }
+        retryAfterSeconds: { type: [integer, "null"] }
         timestamp: { type: string, format: date-time }
 paths:
+  /internal/v1/auth/service-token:
+    post:
+      summary: Mint short-lived RS256 SERVICE JWT via OAuth2 client_credentials
+      responses:
+        "200": { description: Issued SERVICE JWT }
+        "401": { description: Invalid service client credentials }
+        "403": { description: Unauthorized audience or scope }
+  /internal/v1/auth/token-exchange:
+    post:
+      summary: Exchange user ACCESS JWT for short-lived RS256 DELEGATED JWT (RFC 8693)
+      responses:
+        "200": { description: Issued DELEGATED JWT with act.sub claim }
+        "400": { description: Invalid token type or chaining attempt }
+        "401": { description: Invalid caller credentials or subject token }
+        "403": { description: Exchange not permitted by allowlist }
+  /internal/v1/projects/{projectId}:
+    get:
+      summary: Read project metadata for authorized internal callers (SERVICE or DELEGATED JWT)
+      security: [{ bearerJwt: [] }]
+      responses:
+        "200": { description: Project metadata }
+        "401": { description: Unauthenticated }
+        "403": { description: Missing required scope }
+        "404": { description: Project not found }
   /internal/v1/projects/{projectId}/authorize:
     post:
       summary: Verify interactive user authorization (DELEGATED JWT sub only; no userId in body)
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Authorization decision }
         "400": { description: Invalid request or forbidden userId field }
@@ -29,6 +61,7 @@ paths:
   /internal/v1/projects/{projectId}/lifecycle-state:
     get:
       summary: Read authoritative project lifecycle state (SERVICE JWT only)
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Lifecycle state }
         "403": { description: Missing SERVICE token or scope }
@@ -36,36 +69,52 @@ paths:
   /internal/v1/repositories/{repositoryId}:
     get:
       summary: Read authoritative repository metadata and linkVersion (SERVICE JWT)
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Metadata with X-Vorix-Link-Version header }
+        "401": { description: Unauthenticated }
+        "403": { description: Missing internal:git:content:read scope }
+        "404": { description: Repository not found }
   /internal/v1/repositories/{repositoryId}/tree:
     get:
       summary: List repository Git tree with explicit truncated flag and mode classification
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Tree listing }
+        "429": { description: GitHub rate limit exceeded (Retry-After propagated) }
   /internal/v1/repositories/{repositoryId}/archive:
     get:
       summary: Stream repository tarball archive with size limit (413) and Tar-Slip safety
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: application/gzip archive stream }
         "413": { description: Archive exceeds configured byte cap }
+        "429": { description: GitHub rate limit exceeded (Retry-After propagated) }
   /internal/v1/repositories/{repositoryId}/compare:
     get:
       summary: Compare base and head commits with DAG status and truncation flag
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Commit comparison }
+        "429": { description: GitHub rate limit exceeded (Retry-After propagated) }
   /internal/v1/repositories/{repositoryId}/blobs:
     post:
       summary: Bounded batched blob retrieval (max 50) with MIME Base64, binary/LFS filtering
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Batch retrieval results with COMPLETE/PARTIAL/FAILED status }
+        "429": { description: GitHub rate limit exceeded (Retry-After propagated) }
   /internal/v1/repositories/{repositoryId}/ref:
     get:
       summary: Resolve live branch tip SHA for Q-F3 diverged force-push reconciliation
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Branch tip commit SHA }
+        "429": { description: GitHub rate limit exceeded (Retry-After propagated) }
   /internal/v1/projects/{projectId}/repositories/active-versions:
     get:
       summary: Live active (repositoryId, linkVersion) pairs for Q-F4 Guarantee A T_verify
+      security: [{ bearerJwt: [] }]
       responses:
         "200": { description: Active repository link versions }
+        "403": { description: Missing internal:git:content:read scope }

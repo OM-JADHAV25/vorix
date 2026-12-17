@@ -3,20 +3,32 @@
   "$id": "https://vorix.dev/contracts/events/v2/push-analysis-requested-v2.schema.json",
   "title": "PUSH_ANALYSIS_REQUESTED v2.0 Payload",
   "type": "object",
-  "required": ["repositoryId", "projectId", "linkVersion", "ref", "headCommitSha", "deliveryId"],
+  "required": ["projectId", "repositoryId", "linkVersion", "installationId", "githubRepositoryId", "fullName", "defaultBranch", "ref", "headSha", "compareTruncated", "changedFiles"],
   "properties": {
-    "repositoryId": { "type": "string", "format": "uuid" },
     "projectId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "repositoryId": { "type": "string", "format": "uuid" },
     "linkVersion": { "type": "integer", "minimum": 1 },
     "installationId": { "type": "integer", "minimum": 1 },
+    "githubRepositoryId": { "type": "integer", "minimum": 1 },
     "fullName": { "type": "string" },
+    "defaultBranch": { "type": "string" },
     "ref": { "type": "string" },
-    "beforeCommitSha": { "type": ["string", "null"] },
-    "headCommitSha": { "type": "string", "minLength": 7 },
-    "deliveryId": { "type": "string" },
-    "addedFiles": { "type": "array", "items": { "type": "string" } },
-    "modifiedFiles": { "type": "array", "items": { "type": "string" } },
-    "removedFiles": { "type": "array", "items": { "type": "string" } }
+    "baseSha": { "type": ["string", "null"] },
+    "headSha": { "type": "string", "minLength": 7 },
+    "compareTruncated": { "type": "boolean" },
+    "changedFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "changeType"],
+        "properties": {
+          "path": { "type": "string" },
+          "changeType": { "type": "string" },
+          "previousPath": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      }
+    }
   },
-  "additionalProperties": true
+  "additionalProperties": false
 }

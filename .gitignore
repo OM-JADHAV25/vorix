@@ -52,3 +52,6 @@ postgres-data/
 
 #VS Code
 .vscode/
+
+# Local AI agent configuration and state
+.agents/

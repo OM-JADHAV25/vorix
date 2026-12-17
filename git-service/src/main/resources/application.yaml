@@ -1,3 +1,6 @@
+server:
+  port: ${SERVER_PORT:8083}
+
 spring:
   application:
     name: git-service
@@ -6,6 +9,7 @@ spring:
     active: dev
 
   kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       acks: all
       properties:
@@ -22,8 +26,26 @@ management:
 github:
   webhook:
     secret: ${GITHUB_WEBHOOK_SECRET}
+  app:
+    app-id: ${GITHUB_APP_ID}
+    client-id: ${GITHUB_APP_CLIENT_ID}
+    client-secret: ${GITHUB_APP_CLIENT_SECRET}
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET}
+    private-key-path: ${GITHUB_APP_PRIVATE_KEY_PATH:}
+    private-key-pem: ${GITHUB_APP_PRIVATE_KEY_PEM:}
+    install-base-url: ${GITHUB_APP_INSTALL_BASE_URL:https://github.com/apps/vorix-ai/installations/new}
+    oauth-authorize-url: ${GITHUB_OAUTH_AUTHORIZE_URL:https://github.com/login/oauth/authorize}
+    oauth-token-url: ${GITHUB_OAUTH_TOKEN_URL:https://github.com/login/oauth/access_token}
+    org-verification-ttl: ${GITHUB_ORG_VERIFICATION_TTL:PT24H}
+    user-verification-ttl: ${GITHUB_USER_VERIFICATION_TTL:PT168H}
 
 vorix:
+  kafka:
+    topics:
+      analysis-request: ${VORIX_KAFKA_REPO_EVENTS_TOPIC:vorix.git.repository.events}
+      repository-events: ${VORIX_KAFKA_REPO_EVENTS_TOPIC:vorix.git.repository.events}
+      project-lifecycle: ${VORIX_KAFKA_PROJECT_LIFECYCLE_TOPIC:vorix.project.lifecycle}
+      key-revocations: ${VORIX_KAFKA_KEY_REVOCATIONS_TOPIC:vorix.security.key-revocations}
   webhook:
     recovery:
       sweeper-enabled: true

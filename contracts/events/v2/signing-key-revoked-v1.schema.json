@@ -1,20 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vorix.dev/contracts/events/v2/signing-key-revoked-v1.schema.json",
-  "title": "SIGNING_KEY_REVOKED v1.0 Signed Manifest Payload",
+  "title": "SIGNING_KEY_REVOKED v1.0 Compact JWS Claims Payload",
+  "description": "Claims carried inside an RS256 compact JWS (application/jose) signed by an offline/KMS REVOCATION_ROOT_KEY identified by the JWS protected header kid.",
   "type": "object",
-  "required": ["revocationSeq", "revokedKids", "issuedAt", "signature"],
+  "required": ["revocationSeq", "revokedKids"],
   "properties": {
-    "revocationSeq": { "type": "integer", "minimum": 1 },
+    "manifestId": { "type": "string" },
+    "revocationSeq": { "type": "integer", "minimum": 0 },
     "revokedKids": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
     },
-    "reason": { "type": ["string", "null"] },
-    "issuedAt": { "type": "string", "format": "date-time" },
-    "rootKeyId": { "type": "string" },
-    "signature": { "type": "string", "description": "RS256/Ed25519 signature created by offline/KMS REVOCATION_ROOT_KEY" }
+    "iat": { "type": "integer" },
+    "reason": { "type": ["string", "null"] }
   },
-  "additionalProperties": false
+  "additionalProperties": true
 }

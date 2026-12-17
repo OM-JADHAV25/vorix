@@ -41,6 +41,9 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+  health:
+    mail:
+      enabled: ${VORIX_MAIL_HEALTH_ENABLED:false}
 
 jwt:
   issuer: ${VORIX_JWT_ISSUER:https://auth.vorix.internal}

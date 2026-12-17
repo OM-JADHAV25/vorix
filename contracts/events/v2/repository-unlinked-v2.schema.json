@@ -3,17 +3,18 @@
   "$id": "https://vorix.dev/contracts/events/v2/repository-unlinked-v2.schema.json",
   "title": "REPOSITORY_UNLINKED v2.0 Payload",
   "type": "object",
-  "required": ["repositoryId", "previousProjectId", "linkVersion", "reason", "unlinkedAt"],
+  "required": ["previousProjectId", "repositoryId", "linkVersion", "installationId", "githubRepositoryId", "fullName", "reason"],
   "properties": {
-    "repositoryId": { "type": "string", "format": "uuid" },
     "previousProjectId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "repositoryId": { "type": "string", "format": "uuid" },
     "linkVersion": { "type": "integer", "minimum": 1 },
+    "installationId": { "type": "integer", "minimum": 1 },
+    "githubRepositoryId": { "type": "integer", "minimum": 1 },
+    "fullName": { "type": "string", "minLength": 3 },
     "reason": {
       "type": "string",
       "enum": ["USER_UNLINKED", "PROJECT_DELETED", "INSTALLATION_DELETED", "REPOSITORY_REMOVED_FROM_GITHUB"]
-    },
-    "unlinkedByUserId": { "type": ["string", "null"], "format": "uuid" },
-    "unlinkedAt": { "type": "string", "format": "date-time" }
+    }
   },
   "additionalProperties": false
 }

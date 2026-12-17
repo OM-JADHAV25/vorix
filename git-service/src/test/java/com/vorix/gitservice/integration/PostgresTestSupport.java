@@ -51,6 +51,12 @@ public abstract class PostgresTestSupport {
                 username = pg.getUsername();
                 password = pg.getPassword();
             } else {
+                if (isTestcontainersRequired()) {
+                    throw new IllegalStateException(
+                            "Testcontainers is required (vorix.test.requireTestcontainers=true / VORIX_TEST_REQUIRE_TESTCONTAINERS=true) "
+                                    + "but Docker is unavailable. Refusing silent fallback to local PostgreSQL."
+                    );
+                }
                 String dbName = "vorix_it_git_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
                 String adminUser = resolveEnvOrDefault("VORIX_TEST_PG_USER", "postgres");
                 String adminPass = resolveLocalPgPassword();
@@ -79,6 +85,11 @@ public abstract class PostgresTestSupport {
         registry.add("spring.datasource.username", () -> username);
         registry.add("spring.datasource.password", () -> password);
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+    }
+
+    private static boolean isTestcontainersRequired() {
+        return Boolean.parseBoolean(System.getProperty("vorix.test.requireTestcontainers", "false"))
+                || Boolean.parseBoolean(System.getenv().getOrDefault("VORIX_TEST_REQUIRE_TESTCONTAINERS", "false"));
     }
 
     private static boolean isDockerAvailable() {

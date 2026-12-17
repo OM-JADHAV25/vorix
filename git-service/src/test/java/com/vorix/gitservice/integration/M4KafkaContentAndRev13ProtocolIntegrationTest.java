@@ -101,14 +101,27 @@ class M4KafkaContentAndRev13ProtocolIntegrationTest extends PostgresTestSupport 
         var envelope = eventFactory.createRepositoryLinkedEvent(repo, UUID.randomUUID(), "req-1");
         String json = objectMapper.writeValueAsString(envelope);
 
-        // Contract validation against /contracts/events/v2/event-envelope-v2.schema.json required fields
+        // Contract validation against /contracts/events/v2/event-envelope-v2.schema.json and repository-linked-v2.schema.json
         JsonNode schema = objectMapper.readTree(Files.readString(Path.of("../contracts/events/v2/event-envelope-v2.schema.json")));
+        JsonNode linkedPayloadSchema = objectMapper.readTree(Files.readString(Path.of("../contracts/events/v2/repository-linked-v2.schema.json")));
         JsonNode eventNode = objectMapper.readTree(json);
         for (JsonNode reqField : schema.get("required")) {
             assertTrue(eventNode.has(reqField.asText()), "Missing required v2.0 contract field: " + reqField.asText());
         }
+        JsonNode payloadNode = eventNode.get("payload");
+        for (JsonNode reqField : linkedPayloadSchema.get("required")) {
+            assertTrue(payloadNode.has(reqField.asText()), "Missing required REPOSITORY_LINKED payload field: " + reqField.asText());
+        }
         assertEquals("2.0", eventNode.get("eventVersion").asText());
         assertEquals(repo.getId().toString(), eventNode.get("partitionKey").asText());
+
+        // Validate REPOSITORY_UNLINKED payload against repository-unlinked-v2.schema.json
+        var unlinkEnvelope = eventFactory.createRepositoryUnlinkedEvent(repo, 77L, "USER_UNLINKED", "req-2");
+        JsonNode unlinkNode = objectMapper.readTree(objectMapper.writeValueAsString(unlinkEnvelope));
+        JsonNode unlinkedPayloadSchema = objectMapper.readTree(Files.readString(Path.of("../contracts/events/v2/repository-unlinked-v2.schema.json")));
+        for (JsonNode reqField : unlinkedPayloadSchema.get("required")) {
+            assertTrue(unlinkNode.get("payload").has(reqField.asText()), "Missing required REPOSITORY_UNLINKED payload field: " + reqField.asText());
+        }
 
         // Real Kafka broker round-trip
         kafkaTemplate.send("vorix.git.repository.events", envelope.partitionKey(), json).get();
