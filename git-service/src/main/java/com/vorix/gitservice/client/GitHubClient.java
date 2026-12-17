@@ -1,21 +1,23 @@
 package com.vorix.gitservice.client;
 
+import org.jspecify.annotations.Nullable;
+
 public interface GitHubClient {
 
-    <T> T get(
+    <T> @Nullable T get(
             String uri,
             String accessToken,
             Class<T> responseType
     );
 
-    <T, R> R post(
+    <T, R> @Nullable R post(
             String uri,
             String accessToken,
             T request,
             Class<R> responseType
     );
 
-    <T, R> R patch(
+    <T, R> @Nullable R patch(
             String uri,
             String accessToken,
             T request,
@@ -27,7 +29,7 @@ public interface GitHubClient {
             String accessToken
     );
 
-    <R> R postWithJwt(
+    <R> @Nullable R postWithJwt(
             String uri,
             String jwt,
             Class<R> responseType

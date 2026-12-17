@@ -3,6 +3,7 @@ package com.vorix.gitservice.domain.model;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -44,6 +45,9 @@ public class GitHubInstallation {
     private Boolean active;
 
     private LocalDateTime suspendedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
 
     @Column(nullable = false)
     private LocalDateTime installedAt;

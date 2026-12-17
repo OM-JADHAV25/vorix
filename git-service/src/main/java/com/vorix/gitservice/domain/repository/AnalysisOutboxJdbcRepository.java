@@ -35,11 +35,34 @@ public class AnalysisOutboxJdbcRepository {
             String deliveryId,
             String idempotencyKey,
             UUID eventId,
+            String eventType,
+            String eventVersion,
+            String correlationId,
+            String causationId,
+            String aggregateType,
+            String aggregateId,
             String topic,
             String partitionKey,
             String payload,
             int attemptCount,
             long fencingToken
+    ) {
+    }
+
+    public record OutboxEnqueueCommand(
+            UUID id,
+            String deliveryId,
+            String idempotencyKey,
+            UUID eventId,
+            String eventType,
+            String eventVersion,
+            String correlationId,
+            String causationId,
+            String aggregateType,
+            String aggregateId,
+            String topic,
+            String partitionKey,
+            String payloadJson
     ) {
     }
 
@@ -52,15 +75,9 @@ public class AnalysisOutboxJdbcRepository {
     }
 
     public OutboxEnqueueResult enqueueFenced(
-            UUID id,
-            String deliveryId,
+            OutboxEnqueueCommand command,
             long expectedFencingToken,
-            String expectedInstanceId,
-            String idempotencyKey,
-            UUID eventId,
-            String topic,
-            String partitionKey,
-            String payloadJson
+            String expectedInstanceId
     ) {
         return requiresNewTx.execute(status -> {
             List<WebhookLockRow> lockedRows = jdbcClient.sql("""
@@ -69,7 +86,7 @@ public class AnalysisOutboxJdbcRepository {
                             WHERE delivery_id = :deliveryId
                             FOR UPDATE
                             """)
-                    .param("deliveryId", deliveryId)
+                    .param("deliveryId", command.deliveryId())
                     .query((rs, rowNum) -> new WebhookLockRow(
                             rs.getString("status"),
                             rs.getLong("fencing_token"),
@@ -90,13 +107,42 @@ public class AnalysisOutboxJdbcRepository {
                     || row.leaseExpiresAt() == null
                     || !row.leaseExpiresAt().isAfter(dbWallNow)) {
                 throw new WebhookOwnershipLostException(
-                        deliveryId,
+                        command.deliveryId(),
                         expectedFencingToken,
-                        "Lost or expired webhook lease before outbox enqueue for deliveryId=" + deliveryId
+                        "Lost or expired webhook lease before outbox enqueue for deliveryId=" + command.deliveryId()
                 );
             }
 
-            int inserted = insertOutboxRow(id, deliveryId, idempotencyKey, eventId, topic, partitionKey, payloadJson);
+            int inserted = insertOutboxRow(command);
+            return inserted == 1 ? OutboxEnqueueResult.ENQUEUED : OutboxEnqueueResult.ALREADY_ENQUEUED;
+        });
+    }
+
+    public OutboxEnqueueResult enqueueFenced(
+            UUID id,
+            String deliveryId,
+            long expectedFencingToken,
+            String expectedInstanceId,
+            String idempotencyKey,
+            UUID eventId,
+            String topic,
+            String partitionKey,
+            String payloadJson
+    ) {
+        return enqueueFenced(
+                new OutboxEnqueueCommand(
+                        id, deliveryId, idempotencyKey, eventId,
+                        "PUSH_ANALYSIS_REQUESTED", "2.0", null, deliveryId,
+                        "REPOSITORY", partitionKey, topic, partitionKey, payloadJson
+                ),
+                expectedFencingToken,
+                expectedInstanceId
+        );
+    }
+
+    public OutboxEnqueueResult enqueueDirect(OutboxEnqueueCommand command) {
+        return requiresNewTx.execute(status -> {
+            int inserted = insertOutboxRow(command);
             return inserted == 1 ? OutboxEnqueueResult.ENQUEUED : OutboxEnqueueResult.ALREADY_ENQUEUED;
         });
     }
@@ -110,10 +156,19 @@ public class AnalysisOutboxJdbcRepository {
             String partitionKey,
             String payloadJson
     ) {
-        return requiresNewTx.execute(status -> {
-            int inserted = insertOutboxRow(id, deliveryId, idempotencyKey, eventId, topic, partitionKey, payloadJson);
-            return inserted == 1 ? OutboxEnqueueResult.ENQUEUED : OutboxEnqueueResult.ALREADY_ENQUEUED;
-        });
+        return enqueueDirect(new OutboxEnqueueCommand(
+                id, deliveryId, idempotencyKey, eventId,
+                "PUSH_ANALYSIS_REQUESTED", "2.0", null, deliveryId,
+                "REPOSITORY", partitionKey, topic, partitionKey, payloadJson
+        ));
+    }
+
+    /**
+     * Participates in the caller's active database transaction so domain mutation and outbox insert commit atomically.
+     */
+    public OutboxEnqueueResult enqueueInCurrentTransaction(OutboxEnqueueCommand command) {
+        int inserted = insertOutboxRow(command);
+        return inserted == 1 ? OutboxEnqueueResult.ENQUEUED : OutboxEnqueueResult.ALREADY_ENQUEUED;
     }
 
     public List<ClaimedOutboxEvent> claimPendingForPublish(
@@ -129,7 +184,7 @@ public class AnalysisOutboxJdbcRepository {
                             WHERE status = 'PENDING'
                               AND next_retry_at <= (clock_timestamp() AT TIME ZONE 'UTC')
                               AND attempt_count < :maxAttempts
-                            ORDER BY next_retry_at ASC, created_at ASC
+                            ORDER BY next_retry_at ASC, created_at ASC, id ASC
                             LIMIT :batchSize
                             FOR UPDATE SKIP LOCKED
                         )
@@ -143,7 +198,9 @@ public class AnalysisOutboxJdbcRepository {
                             updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
                         FROM due
                         WHERE o.id = due.id
-                        RETURNING o.id, o.delivery_id, o.idempotency_key, o.event_id, o.topic,
+                        RETURNING o.id, o.delivery_id, o.idempotency_key, o.event_id,
+                                  o.event_type, o.event_version, o.correlation_id, o.causation_id,
+                                  o.aggregate_type, o.aggregate_id, o.topic,
                                   o.partition_key, o.payload::text AS payload, o.attempt_count, o.fencing_token
                         """)
                 .param("instanceId", instanceId)
@@ -181,7 +238,9 @@ public class AnalysisOutboxJdbcRepository {
                             updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
                         FROM expired
                         WHERE o.id = expired.id
-                        RETURNING o.id, o.delivery_id, o.idempotency_key, o.event_id, o.topic,
+                        RETURNING o.id, o.delivery_id, o.idempotency_key, o.event_id,
+                                  o.event_type, o.event_version, o.correlation_id, o.causation_id,
+                                  o.aggregate_type, o.aggregate_id, o.topic,
                                   o.partition_key, o.payload::text AS payload, o.attempt_count, o.fencing_token
                         """)
                 .param("instanceId", instanceId)
@@ -341,37 +400,41 @@ public class AnalysisOutboxJdbcRepository {
         return updated != null ? updated : 0;
     }
 
-    private int insertOutboxRow(
-            UUID id,
-            String deliveryId,
-            String idempotencyKey,
-            UUID eventId,
-            String topic,
-            String partitionKey,
-            String payloadJson
-    ) {
+    private int insertOutboxRow(OutboxEnqueueCommand cmd) {
         return jdbcClient.sql("""
                         INSERT INTO analysis_outbox_events (
-                            id, delivery_id, idempotency_key, event_id, topic, partition_key,
+                            id, delivery_id, idempotency_key, event_id,
+                            event_type, event_version, correlation_id, causation_id,
+                            aggregate_type, aggregate_id,
+                            topic, partition_key,
                             payload, status, attempt_count, fencing_token,
                             next_retry_at, created_at, updated_at
                         )
                         VALUES (
-                            :id, :deliveryId, :idempotencyKey, :eventId, :topic, :partitionKey,
+                            :id, :deliveryId, :idempotencyKey, :eventId,
+                            :eventType, :eventVersion, :correlationId, :causationId,
+                            :aggregateType, :aggregateId,
+                            :topic, :partitionKey,
                             CAST(:payload AS jsonb), 'PENDING', 0, 0,
                             (clock_timestamp() AT TIME ZONE 'UTC'),
                             (clock_timestamp() AT TIME ZONE 'UTC'),
                             (clock_timestamp() AT TIME ZONE 'UTC')
                         )
-                        ON CONFLICT (idempotency_key) DO NOTHING
+                        ON CONFLICT DO NOTHING
                         """)
-                .param("id", id)
-                .param("deliveryId", deliveryId)
-                .param("idempotencyKey", idempotencyKey)
-                .param("eventId", eventId)
-                .param("topic", topic)
-                .param("partitionKey", partitionKey)
-                .param("payload", payloadJson)
+                .param("id", cmd.id())
+                .param("deliveryId", cmd.deliveryId())
+                .param("idempotencyKey", cmd.idempotencyKey())
+                .param("eventId", cmd.eventId())
+                .param("eventType", cmd.eventType())
+                .param("eventVersion", cmd.eventVersion())
+                .param("correlationId", cmd.correlationId())
+                .param("causationId", cmd.causationId())
+                .param("aggregateType", cmd.aggregateType())
+                .param("aggregateId", cmd.aggregateId())
+                .param("topic", cmd.topic())
+                .param("partitionKey", cmd.partitionKey())
+                .param("payload", cmd.payloadJson())
                 .update();
     }
 
@@ -405,6 +468,12 @@ public class AnalysisOutboxJdbcRepository {
                 rs.getString("delivery_id"),
                 rs.getString("idempotency_key"),
                 rs.getObject("event_id", UUID.class),
+                rs.getString("event_type"),
+                rs.getString("event_version"),
+                rs.getString("correlation_id"),
+                rs.getString("causation_id"),
+                rs.getString("aggregate_type"),
+                rs.getString("aggregate_id"),
                 rs.getString("topic"),
                 rs.getString("partition_key"),
                 rs.getString("payload"),

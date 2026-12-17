@@ -4,20 +4,15 @@ import com.vorix.authservice.dto.oauth.GoogleUserInfo;
 import com.vorix.authservice.dto.request.GoogleLoginRequest;
 import com.vorix.authservice.dto.response.LoginResponse;
 import com.vorix.authservice.entity.RefreshToken;
-import com.vorix.authservice.entity.Role;
 import com.vorix.authservice.entity.User;
 import com.vorix.authservice.entity.UserAuthProvider;
 import com.vorix.authservice.enums.AuthProvider;
-import com.vorix.authservice.enums.RoleName;
 import com.vorix.authservice.enums.SecurityEventType;
 import com.vorix.authservice.exception.AuthenticationException;
-import com.vorix.authservice.exception.ResourceNotFoundException;
 import com.vorix.authservice.repository.RefreshTokenRepository;
-import com.vorix.authservice.repository.RoleRepository;
 import com.vorix.authservice.repository.UserAuthProviderRepository;
 import com.vorix.authservice.repository.UserRepository;
 import com.vorix.authservice.service.GoogleUserProvisioningService;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import com.vorix.authservice.security.jwt.JwtProperties;
 import com.vorix.authservice.security.jwt.JwtService;
 import com.vorix.authservice.security.token.TokenHashService;
@@ -32,7 +27,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -70,7 +64,7 @@ public class GoogleAuthServiceImpl implements GoogleAuthService {
 
         return userAuthProviderRepository
                 .findByProviderAndProviderId(AuthProvider.GOOGLE, googleUser.providerId())
-                .map(UserAuthProvider::getUser)
+                .map(provider -> provider.getUser())
                 .orElseGet(() -> {
 
                     User user = userRepository
@@ -85,7 +79,7 @@ public class GoogleAuthServiceImpl implements GoogleAuthService {
 
                                     return userRepository.findByEmail(googleUser.email()).orElseThrow(() -> ex);
                                 }
-                            });;
+                            });
 
                     linkGoogleProvider(user, googleUser);
 
@@ -159,16 +153,6 @@ public class GoogleAuthServiceImpl implements GoogleAuthService {
 
             log.info("Google provider already linked. UserId={}", user.getId());
         }
-    }
-
-    private String generateUsername(String email) {
-
-        String base = email.substring(0, email.indexOf('@'));
-
-        return base + "_"
-                + UUID.randomUUID()
-                .toString()
-                .substring(0, 8);
     }
 
     private void validateUser(User user) {

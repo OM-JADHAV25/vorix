@@ -266,7 +266,7 @@ public class WebhookEventServiceImpl implements WebhookEventService {
             String operationName,
             java.util.function.Supplier<FinalizeResult> action
     ) {
-        int maxRetries = recoveryProperties.getRecovery().getFinalizationMaxRetries();
+        int maxRetries = Math.max(1, recoveryProperties.getRecovery().getFinalizationMaxRetries());
         long baseDelayMs = Math.max(1L, recoveryProperties.getRecovery().getFinalizationRetryBaseDelay().toMillis());
         DataAccessException lastException = null;
 
@@ -293,7 +293,10 @@ public class WebhookEventServiceImpl implements WebhookEventService {
         }
 
         incrementMetric("vorix.webhook.mark_processed.failed");
-        throw lastException;
+        if (lastException != null) {
+            throw lastException;
+        }
+        throw new IllegalStateException("Webhook finalization failed without a captured database exception");
     }
 
     private WebhookClaim tryClaimOrResolveExistingWithLease(String deliveryId) {

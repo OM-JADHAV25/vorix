@@ -7,8 +7,13 @@ import java.util.UUID;
 public interface AnalysisContextBuilder {
 
     AnalysisContext build(
-            UUID projectId,
+            Long projectId,
+            UUID repositoryId,
+            long linkVersion,
             Long installationId,
+            String triggerType,
+            String ref,
+            Long pullRequestNumber,
             String owner,
             String repository,
             String base,

@@ -5,25 +5,23 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.Duration;
+
 @Getter
 @Setter
 @Validated
 @ConfigurationProperties(prefix = "github.app")
 public class GitHubAppProperties {
 
-    // GitHub App ID
     private Long appId;
-
-
-    // GitHub App Client ID
     private String clientId;
-
-    // GitHub App Client Secret
     private String clientSecret;
-
-    // GitHub App Private Key location
-    private String privateKeyLocation;
-
-    // GitHub Webhook Secret
+    private String privateKeyPath;
+    private String privateKeyPem;
     private String webhookSecret;
+    private String installBaseUrl = "https://github.com/apps/vorix-ai/installations/new";
+    private String oauthAuthorizeUrl = "https://github.com/login/oauth/authorize";
+    private String oauthTokenUrl = "https://github.com/login/oauth/access_token";
+    private Duration orgVerificationTtl = Duration.ofHours(24);
+    private Duration userVerificationTtl = Duration.ofDays(7);
 }

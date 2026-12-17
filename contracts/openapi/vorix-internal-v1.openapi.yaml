@@ -1,0 +1,71 @@
+openapi: 3.1.0
+info:
+  title: Vorix RFC 9457 Common Problem Details & Internal API Surface
+  version: 1.0.0
+components:
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail, instance, errorCode, timestamp]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errorCode: { type: string }
+        correlationId: { type: [string, "null"] }
+        timestamp: { type: string, format: date-time }
+paths:
+  /internal/v1/projects/{projectId}/authorize:
+    post:
+      summary: Verify interactive user authorization (DELEGATED JWT sub only; no userId in body)
+      responses:
+        "200": { description: Authorization decision }
+        "400": { description: Invalid request or forbidden userId field }
+        "401": { description: Unauthenticated }
+        "403": { description: Forbidden token policy }
+        "404": { description: Project not found }
+  /internal/v1/projects/{projectId}/lifecycle-state:
+    get:
+      summary: Read authoritative project lifecycle state (SERVICE JWT only)
+      responses:
+        "200": { description: Lifecycle state }
+        "403": { description: Missing SERVICE token or scope }
+        "404": { description: Project hard-deleted or absent }
+  /internal/v1/repositories/{repositoryId}:
+    get:
+      summary: Read authoritative repository metadata and linkVersion (SERVICE JWT)
+      responses:
+        "200": { description: Metadata with X-Vorix-Link-Version header }
+  /internal/v1/repositories/{repositoryId}/tree:
+    get:
+      summary: List repository Git tree with explicit truncated flag and mode classification
+      responses:
+        "200": { description: Tree listing }
+  /internal/v1/repositories/{repositoryId}/archive:
+    get:
+      summary: Stream repository tarball archive with size limit (413) and Tar-Slip safety
+      responses:
+        "200": { description: application/gzip archive stream }
+        "413": { description: Archive exceeds configured byte cap }
+  /internal/v1/repositories/{repositoryId}/compare:
+    get:
+      summary: Compare base and head commits with DAG status and truncation flag
+      responses:
+        "200": { description: Commit comparison }
+  /internal/v1/repositories/{repositoryId}/blobs:
+    post:
+      summary: Bounded batched blob retrieval (max 50) with MIME Base64, binary/LFS filtering
+      responses:
+        "200": { description: Batch retrieval results with COMPLETE/PARTIAL/FAILED status }
+  /internal/v1/repositories/{repositoryId}/ref:
+    get:
+      summary: Resolve live branch tip SHA for Q-F3 diverged force-push reconciliation
+      responses:
+        "200": { description: Branch tip commit SHA }
+  /internal/v1/projects/{projectId}/repositories/active-versions:
+    get:
+      summary: Live active (repositoryId, linkVersion) pairs for Q-F4 Guarantee A T_verify
+      responses:
+        "200": { description: Active repository link versions }

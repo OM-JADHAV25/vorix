@@ -4,7 +4,6 @@ import com.vorix.projectservice.dto.request.CreateProjectRequest;
 import com.vorix.projectservice.dto.response.ProjectResponse;
 import com.vorix.projectservice.entity.Project;
 import com.vorix.projectservice.entity.enums.ProjectStatus;
-import com.vorix.projectservice.exception.DuplicateResourceException;
 import com.vorix.projectservice.exception.ResourceNotFoundException;
 import com.vorix.projectservice.mapper.ProjectMapper;
 import com.vorix.projectservice.repository.ProjectRepository;
@@ -39,7 +38,8 @@ class ProjectServiceImplTest {
 
         projectService = new ProjectServiceImpl(
                         projectRepository,
-                        projectMapper
+                        projectMapper,
+                        null
         );
     }
 
@@ -60,8 +60,6 @@ class ProjectServiceImplTest {
                                  .status(ProjectStatus.ACTIVE)
                                  .build();
 
-        when(projectRepository.existsByGithubUrl(request.githubUrl())).thenReturn(false);
-
         when(projectRepository.save(any(Project.class))).thenReturn(project);
 
         ProjectResponse response = projectService.createProject(request, ownerId);
@@ -74,26 +72,36 @@ class ProjectServiceImplTest {
 
         assertEquals("https://github.com/test", response.githubUrl());
 
-        verify(projectRepository, times(1)).existsByGithubUrl(request.githubUrl());
+        verify(projectRepository, never()).existsByGithubUrl(anyString());
 
         verify(projectRepository, times(1)).save(any(Project.class));
     }
 
 
     @Test
-    void shouldThrowExceptionWhenGithubUrlAlreadyExists() {
+    void shouldAllowDuplicateOptionalGithubUrlSinceGitServiceOwnsLinks() {
 
         CreateProjectRequest request = new CreateProjectRequest(
-                        "Vorix Backend",
+                        "Vorix Backend 2",
                         "AI backend",
                         "https://github.com/test"
         );
 
-        when(projectRepository.existsByGithubUrl(request.githubUrl())).thenReturn(true);
+        Project project = Project.builder()
+                                 .ownerId(ownerId)
+                                 .projectName(request.projectName())
+                                 .description(request.description())
+                                 .githubUrl(request.githubUrl())
+                                 .status(ProjectStatus.ACTIVE)
+                                 .build();
 
-        assertThrows(DuplicateResourceException.class, () -> projectService.createProject(request, ownerId));
+        when(projectRepository.save(any(Project.class))).thenReturn(project);
 
-        verify(projectRepository, never()).save(any());
+        ProjectResponse response = projectService.createProject(request, ownerId);
+
+        assertNotNull(response);
+        assertEquals("https://github.com/test", response.githubUrl());
+        verify(projectRepository, times(1)).save(any(Project.class));
     }
 
 
@@ -134,7 +142,7 @@ class ProjectServiceImplTest {
                         .status(ProjectStatus.ACTIVE)
                         .build();
 
-        when(projectRepository.findByIdAndOwnerIdAndStatusNot(1L, ownerId, ProjectStatus.DELETED)).thenReturn(Optional.of(project));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(1L, ownerId)).thenReturn(Optional.of(project));
 
         projectService.softDeleteProject(1L, ownerId);
 
@@ -152,7 +160,7 @@ class ProjectServiceImplTest {
                         .status(ProjectStatus.ACTIVE)
                         .build();
 
-        when(projectRepository.findByIdAndOwnerId(1L, ownerId)).thenReturn(Optional.of(project));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(1L, ownerId)).thenReturn(Optional.of(project));
 
         projectService.hardDeleteProject(1L, ownerId);
 

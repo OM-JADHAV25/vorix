@@ -147,7 +147,7 @@ public class GitHubApiGatewayImpl implements GitHubApiGateway {
 
         String accessToken = getAccessToken(installationId);
 
-        return gitHubClient.post(
+        return gitHubClient.patch(
                 "/repos/%s/%s/check-runs/%d".formatted(
                         owner,
                         repository,

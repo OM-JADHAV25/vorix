@@ -8,10 +8,8 @@ import com.vorix.gitservice.domain.enums.OutboxStatus;
 import com.vorix.gitservice.domain.enums.WebhookStatus;
 import com.vorix.gitservice.domain.model.AnalysisOutboxEvent;
 import com.vorix.gitservice.domain.model.WebhookEvent;
-import com.vorix.gitservice.domain.model.analysis.AnalysisContext;
-import com.vorix.gitservice.domain.model.commit.CommitComparison;
-import com.vorix.gitservice.domain.model.event.AnalysisRequestedEvent;
-import com.vorix.gitservice.domain.model.github.RepositoryMetadata;
+import com.vorix.gitservice.domain.model.event.RepositoryEventPayloads;
+import com.vorix.gitservice.domain.model.event.VorixEventEnvelope;
 import com.vorix.gitservice.domain.repository.AnalysisOutboxEventRepository;
 import com.vorix.gitservice.domain.repository.AnalysisOutboxJdbcRepository;
 import com.vorix.gitservice.domain.repository.WebhookEventRepository;
@@ -24,6 +22,7 @@ import com.vorix.gitservice.service.recovery.WebhookLeaseRecoveryScheduler;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -51,7 +50,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -61,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class WebhookCrashRecoveryIntegrationTest {
+class WebhookCrashRecoveryIntegrationTest extends PostgresTestSupport {
 
     private static final String ENDPOINT = "/api/v1/webhooks/github";
 
@@ -105,7 +103,7 @@ class WebhookCrashRecoveryIntegrationTest {
     private WebhookDispatcher webhookDispatcher;
 
     @MockitoBean
-    private KafkaTemplate<String, AnalysisRequestedEvent> kafkaTemplate;
+    private KafkaTemplate<String, String> kafkaTemplate;
 
     @Value("${github.webhook.secret}")
     private String webhookSecret;
@@ -152,7 +150,10 @@ class WebhookCrashRecoveryIntegrationTest {
                         .deliveryId(deliveryId)
                         .idempotencyKey(deliveryId + ":KEY")
                         .eventId(UUID.randomUUID())
-                        .topic("vorix.analysis.requests")
+                        .eventType("PUSH_ANALYSIS_REQUESTED")
+                        .eventVersion("2.0")
+                        .aggregateType("REPOSITORY")
+                        .topic("vorix.git.repository.events")
                         .partitionKey(UUID.randomUUID().toString())
                         .payload("{}")
                         .status(OutboxStatus.PUBLISHING)
@@ -355,22 +356,23 @@ class WebhookCrashRecoveryIntegrationTest {
         String owner = properties.getEffectiveInstanceId();
         seedProcessingEvent(deliveryId, "push", "{}", owner, 1L, 1, 60);
 
-        UUID projectId = UUID.randomUUID();
-        String idempotencyKey = deliveryId + ":ANALYSIS_REQUESTED:" + projectId;
+        Long projectId = 42L;
+        UUID repositoryId = UUID.randomUUID();
+        String idempotencyKey = "PUSH_ANALYSIS_REQUESTED:repo:" + repositoryId + ":v:1:delivery:" + deliveryId + ":sha:head";
         UUID eventId = UUID.nameUUIDFromBytes(idempotencyKey.getBytes(StandardCharsets.UTF_8));
-        String payloadJson = sampleSerializedEvent(eventId, deliveryId, idempotencyKey, projectId);
+        String payloadJson = sampleSerializedEvent(eventId, deliveryId, idempotencyKey, projectId, repositoryId);
 
         assertEquals(OutboxEnqueueResult.ENQUEUED,
                 outboxJdbcRepository.enqueueFenced(
                         UUID.randomUUID(), deliveryId, 1L, owner,
-                        idempotencyKey, eventId, "vorix.analysis.requests", projectId.toString(), payloadJson
+                        idempotencyKey, eventId, "vorix.git.repository.events", repositoryId.toString(), payloadJson
                 ));
 
         // Same valid lease + duplicate idempotency key resolves cleanly without duplicating
         assertEquals(OutboxEnqueueResult.ALREADY_ENQUEUED,
                 outboxJdbcRepository.enqueueFenced(
                         UUID.randomUUID(), deliveryId, 1L, owner,
-                        idempotencyKey, eventId, "vorix.analysis.requests", projectId.toString(), payloadJson
+                        idempotencyKey, eventId, "vorix.git.repository.events", repositoryId.toString(), payloadJson
                 ));
         assertEquals(1, outboxEventRepository.findByDeliveryId(deliveryId).size());
 
@@ -378,7 +380,7 @@ class WebhookCrashRecoveryIntegrationTest {
         assertThrows(WebhookOwnershipLostException.class, () ->
                 outboxJdbcRepository.enqueueFenced(
                         UUID.randomUUID(), deliveryId, 99L, owner,
-                        idempotencyKey + ":2", UUID.randomUUID(), "vorix.analysis.requests", projectId.toString(), payloadJson
+                        idempotencyKey + ":2", UUID.randomUUID(), "vorix.git.repository.events", repositoryId.toString(), payloadJson
                 ));
 
         // Expired lease -> WebhookOwnershipLostException even when fencing_token & locked_by match
@@ -387,7 +389,7 @@ class WebhookCrashRecoveryIntegrationTest {
         assertThrows(WebhookOwnershipLostException.class, () ->
                 outboxJdbcRepository.enqueueFenced(
                         UUID.randomUUID(), expiredId, 1L, owner,
-                        expiredId + ":KEY", UUID.randomUUID(), "vorix.analysis.requests", projectId.toString(), payloadJson
+                        expiredId + ":KEY", UUID.randomUUID(), "vorix.git.repository.events", repositoryId.toString(), payloadJson
                 ));
         assertTrue(outboxEventRepository.findByDeliveryId(expiredId).isEmpty());
     }
@@ -397,15 +399,18 @@ class WebhookCrashRecoveryIntegrationTest {
         List<UUID> sentEventIds = Collections.synchronizedList(new ArrayList<>());
         AtomicBoolean txActiveDuringKafkaSend = new AtomicBoolean(false);
 
-        when(kafkaTemplate.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {
                 txActiveDuringKafkaSend.set(true);
             }
-            @SuppressWarnings("unchecked")
-            ProducerRecord<String, AnalysisRequestedEvent> rec = invocation.getArgument(0);
-            sentEventIds.add(rec.value().eventId());
-            return CompletableFuture.<SendResult<String, AnalysisRequestedEvent>>completedFuture(null);
-        });
+            ProducerRecord<String, String> rec = invocation.getArgument(0);
+            String eventIdHeader = new String(rec.headers().lastHeader("X-Vorix-Event-Id").value(), StandardCharsets.UTF_8);
+            sentEventIds.add(UUID.fromString(eventIdHeader));
+            return CompletableFuture.<SendResult<String, String>>completedFuture(null);
+        }).when(kafkaTemplate).send(ArgumentMatchers.<ProducerRecord<String, String>>any());
+
+        // Isolate from earlier integration tests sharing the same database
+        outboxEventRepository.deleteAll();
 
         // 1. Seed 10 due PENDING rows + 1 future PENDING row
         List<String> dueDeliveries = new ArrayList<>();
@@ -470,8 +475,8 @@ class WebhookCrashRecoveryIntegrationTest {
         UUID failOutboxId = seedOutboxRow(failDelivery, OutboxStatus.PENDING, 0, 0L, null, -5, -5);
         UUID originalEventId = outboxEventRepository.findById(failOutboxId).orElseThrow().getEventId();
 
-        when(kafkaTemplate.send(any(ProducerRecord.class)))
-                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Kafka unavailable")));
+        doReturn(CompletableFuture.failedFuture(new RuntimeException("Kafka unavailable")))
+                .when(kafkaTemplate).send(ArgumentMatchers.<ProducerRecord<String, String>>any());
 
         assertEquals(0, outboxRelayScheduler.relayOutboxBatch());
         AnalysisOutboxEvent scheduledRetry = outboxEventRepository.findById(failOutboxId).orElseThrow();
@@ -549,19 +554,24 @@ class WebhookCrashRecoveryIntegrationTest {
             long leaseOffsetSeconds
     ) throws Exception {
         UUID id = UUID.randomUUID();
-        UUID projectId = UUID.randomUUID();
-        String idempotencyKey = deliveryId + ":ANALYSIS_REQUESTED:" + projectId;
+        Long projectId = 42L;
+        UUID repositoryId = UUID.randomUUID();
+        String idempotencyKey = "PUSH_ANALYSIS_REQUESTED:repo:" + repositoryId + ":v:1:delivery:" + deliveryId + ":sha:head";
         UUID eventId = UUID.nameUUIDFromBytes(idempotencyKey.getBytes(StandardCharsets.UTF_8));
-        String payloadJson = sampleSerializedEvent(eventId, deliveryId, idempotencyKey, projectId);
+        String payloadJson = sampleSerializedEvent(eventId, deliveryId, idempotencyKey, projectId, repositoryId);
 
         transactionTemplate.executeWithoutResult(tx -> jdbcClient.sql("""
                         INSERT INTO analysis_outbox_events (
-                            id, delivery_id, idempotency_key, event_id, topic, partition_key,
+                            id, delivery_id, idempotency_key, event_id,
+                            event_type, event_version, aggregate_type, aggregate_id,
+                            topic, partition_key,
                             payload, status, attempt_count, fencing_token, locked_by, lease_expires_at,
                             next_retry_at, created_at, updated_at
                         )
                         VALUES (
-                            :id, :deliveryId, :idempotencyKey, :eventId, 'vorix.analysis.requests', :partitionKey,
+                            :id, :deliveryId, :idempotencyKey, :eventId,
+                            'PUSH_ANALYSIS_REQUESTED', '2.0', 'REPOSITORY', :partitionKey,
+                            'vorix.git.repository.events', :partitionKey,
                             CAST(:payload AS jsonb), :status, :attemptCount, :fencingToken, :lockedBy,
                             CASE WHEN :status = 'PUBLISHING'
                                  THEN (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => CAST(:leaseOffset AS DOUBLE PRECISION))
@@ -575,7 +585,7 @@ class WebhookCrashRecoveryIntegrationTest {
                 .param("deliveryId", deliveryId)
                 .param("idempotencyKey", idempotencyKey)
                 .param("eventId", eventId)
-                .param("partitionKey", projectId.toString())
+                .param("partitionKey", repositoryId.toString())
                 .param("payload", payloadJson)
                 .param("status", status.name())
                 .param("attemptCount", attemptCount)
@@ -587,19 +597,38 @@ class WebhookCrashRecoveryIntegrationTest {
         return id;
     }
 
-    private String sampleSerializedEvent(UUID eventId, String deliveryId, String idempotencyKey, UUID projectId) throws Exception {
-        AnalysisContext ctx = new AnalysisContext(
+    private String sampleSerializedEvent(
+            UUID eventId,
+            String deliveryId,
+            String idempotencyKey,
+            Long projectId,
+            UUID repositoryId
+    ) throws Exception {
+        RepositoryEventPayloads.PushAnalysisPayload payload = new RepositoryEventPayloads.PushAnalysisPayload(
                 projectId,
+                repositoryId,
+                1L,
                 100L,
-                new RepositoryMetadata(1L, "vorix", "repo", "vorix/repo", false, "private",
-                        false, false, "main",
-                        "https://github.com/vorix/repo.git", "https://github.com/vorix/repo", "Java",
-                        Instant.now(), Instant.now()),
-                new CommitComparison("base", "head", List.of(), List.of()),
+                1L,
+                "vorix/repo",
+                "main",
+                "refs/heads/main",
+                "base",
+                "head",
+                false,
                 List.of()
         );
-        AnalysisRequestedEvent event = new AnalysisRequestedEvent(
-                eventId, "ANALYSIS_REQUESTED", Instant.now(), ctx, deliveryId, idempotencyKey
+        VorixEventEnvelope<RepositoryEventPayloads.PushAnalysisPayload> event = new VorixEventEnvelope<>(
+                eventId,
+                "PUSH_ANALYSIS_REQUESTED",
+                VorixEventEnvelope.VERSION_2_0,
+                Instant.now(),
+                UUID.randomUUID().toString(),
+                deliveryId,
+                idempotencyKey,
+                repositoryId.toString(),
+                repositoryId.toString(),
+                payload
         );
         return objectMapper.writeValueAsString(event);
     }

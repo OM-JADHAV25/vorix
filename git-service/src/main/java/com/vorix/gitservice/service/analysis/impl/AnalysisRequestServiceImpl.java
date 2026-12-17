@@ -1,7 +1,7 @@
 package com.vorix.gitservice.service.analysis.impl;
 
 import com.vorix.gitservice.domain.model.analysis.AnalysisContext;
-import com.vorix.gitservice.domain.model.event.AnalysisRequestedEvent;
+import com.vorix.gitservice.domain.model.event.VorixEventEnvelope;
 import com.vorix.gitservice.service.WebhookExecutionContext;
 import com.vorix.gitservice.service.WebhookLeaseHandle;
 import com.vorix.gitservice.service.analysis.AnalysisRequestService;
@@ -23,17 +23,16 @@ public class AnalysisRequestServiceImpl implements AnalysisRequestService {
     public void requestAnalysis(AnalysisContext analysisContext) {
         WebhookLeaseHandle leaseHandle = WebhookExecutionContext.current();
         String deliveryId = leaseHandle != null ? leaseHandle.getDeliveryId() : null;
-        String idempotencyKey = deliveryId != null
-                ? deliveryId + ":ANALYSIS_REQUESTED:" + analysisContext.projectId()
-                : null;
 
-        AnalysisRequestedEvent event = analysisEventFactory.create(analysisContext, deliveryId, idempotencyKey);
-
+        VorixEventEnvelope<?> event = analysisEventFactory.createAnalysisEvent(analysisContext, deliveryId);
         analysisEventPublisher.publish(event);
 
         log.info(
-                "Analysis request enqueued for project {} (eventId={}, deliveryId={})",
+                "Analysis request enqueued. EventType={}, ProjectId={}, RepositoryId={}, LinkVersion={}, EventId={}, DeliveryId={}",
+                event.eventType(),
                 analysisContext.projectId(),
+                analysisContext.repositoryId(),
+                analysisContext.linkVersion(),
                 event.eventId(),
                 deliveryId
         );

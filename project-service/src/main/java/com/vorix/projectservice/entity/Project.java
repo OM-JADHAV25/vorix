@@ -24,10 +24,14 @@ public class Project extends BaseEntity {
     @Column(length = 1000)
     private String description;
 
-    @Column(unique = true)
+    @Column(length = 500)
     private String githubUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ProjectStatus status;
+
+    @Builder.Default
+    @Column(name = "lifecycle_version", nullable = false)
+    private long lifecycleVersion = 1L;
 }

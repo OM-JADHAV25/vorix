@@ -1,9 +1,11 @@
 package com.vorix.authservice.controller;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Profile({"dev", "test"})
 @RestController
 public class TestController {
 

@@ -17,7 +17,7 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
     private final ObjectMapper objectMapper;
 
     private final InstallationProcessor installationProcessor;
-    private final RepositorySyncProcessor repositorySyncProcessor;
+    private final InstallationRepositoriesProcessor installationRepositoriesProcessor;
     private final PullRequestProcessor pullRequestProcessor;
     private final PushProcessor pushProcessor;
     private final CheckRunProcessor checkRunProcessor;
@@ -42,7 +42,7 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
 
                 case "installation" -> installationProcessor.process(webhookPayload, action);
 
-                case "installation_repositories" -> repositorySyncProcessor.process(webhookPayload);
+                case "installation_repositories" -> installationRepositoriesProcessor.process(webhookPayload);
 
                 case "push" -> pushProcessor.process(webhookPayload);
 

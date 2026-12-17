@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vorix.dev/contracts/events/v2/repository-linked-v2.schema.json",
+  "title": "REPOSITORY_LINKED v2.0 Payload",
+  "type": "object",
+  "required": ["repositoryId", "projectId", "linkVersion", "installationId", "githubRepositoryId", "fullName", "defaultBranch", "linkedAt"],
+  "properties": {
+    "repositoryId": { "type": "string", "format": "uuid" },
+    "projectId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "linkVersion": { "type": "integer", "minimum": 1 },
+    "installationId": { "type": "string", "format": "uuid" },
+    "githubInstallationId": { "type": "integer", "minimum": 1 },
+    "githubRepositoryId": { "type": "integer", "minimum": 1 },
+    "fullName": { "type": "string", "minLength": 3 },
+    "defaultBranch": { "type": "string", "minLength": 1 },
+    "linkedByUserId": { "type": ["string", "null"], "format": "uuid" },
+    "linkedAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

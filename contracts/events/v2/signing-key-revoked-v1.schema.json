@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vorix.dev/contracts/events/v2/signing-key-revoked-v1.schema.json",
+  "title": "SIGNING_KEY_REVOKED v1.0 Signed Manifest Payload",
+  "type": "object",
+  "required": ["revocationSeq", "revokedKids", "issuedAt", "signature"],
+  "properties": {
+    "revocationSeq": { "type": "integer", "minimum": 1 },
+    "revokedKids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "reason": { "type": ["string", "null"] },
+    "issuedAt": { "type": "string", "format": "date-time" },
+    "rootKeyId": { "type": "string" },
+    "signature": { "type": "string", "description": "RS256/Ed25519 signature created by offline/KMS REVOCATION_ROOT_KEY" }
+  },
+  "additionalProperties": false
+}

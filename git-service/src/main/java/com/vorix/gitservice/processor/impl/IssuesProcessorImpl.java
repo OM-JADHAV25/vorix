@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
+import java.util.Optional;
 
 @Slf4j
 @Component
@@ -28,11 +29,9 @@ public class IssuesProcessorImpl implements IssuesProcessor {
         }
 
         try {
-            IssuesWebhookPayload payload = objectMapper.readValue(webhookPayload, IssuesWebhookPayload.class);
-
-            if (payload == null) {
-                throw new IllegalArgumentException("Issues webhook payload could not be parsed");
-            }
+            IssuesWebhookPayload payload = Optional
+                    .ofNullable(objectMapper.readValue(webhookPayload, IssuesWebhookPayload.class))
+                    .orElseThrow(() -> new IllegalArgumentException("Issues webhook payload could not be parsed"));
 
             String resolvedAction = (action != null && !action.isBlank()) ? action : payload.action();
 

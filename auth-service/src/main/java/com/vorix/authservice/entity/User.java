@@ -1,7 +1,6 @@
 package com.vorix.authservice.entity;
 
 import com.vorix.authservice.common.BaseEntity;
-import com.vorix.authservice.enums.AuthProvider;
 import jakarta.persistence.*;
 import lombok.*;
 

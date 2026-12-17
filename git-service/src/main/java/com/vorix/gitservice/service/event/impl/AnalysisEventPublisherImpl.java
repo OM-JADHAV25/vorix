@@ -4,8 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vorix.gitservice.config.KafkaTopicProperties;
 import com.vorix.gitservice.domain.enums.OutboxEnqueueResult;
-import com.vorix.gitservice.domain.model.event.AnalysisRequestedEvent;
+import com.vorix.gitservice.domain.model.event.VorixEventEnvelope;
 import com.vorix.gitservice.domain.repository.AnalysisOutboxJdbcRepository;
+import com.vorix.gitservice.domain.repository.AnalysisOutboxJdbcRepository.OutboxEnqueueCommand;
 import com.vorix.gitservice.service.WebhookExecutionContext;
 import com.vorix.gitservice.service.WebhookLeaseHandle;
 import com.vorix.gitservice.service.event.AnalysisEventPublisher;
@@ -25,59 +26,84 @@ public class AnalysisEventPublisherImpl implements AnalysisEventPublisher {
     private final ObjectMapper objectMapper;
 
     @Override
-    public void publish(AnalysisRequestedEvent event) {
-        String topic = kafkaTopicProperties.getAnalysisRequest();
-        String partitionKey = event.context().projectId().toString();
+    public void publish(VorixEventEnvelope<?> event) {
+        String topic = kafkaTopicProperties.getEffectiveRepositoryEventsTopic();
         String payloadJson = serializeEvent(event);
 
         WebhookLeaseHandle leaseHandle = WebhookExecutionContext.current();
-        String deliveryId = event.deliveryId() != null
-                ? event.deliveryId()
-                : (leaseHandle != null ? leaseHandle.getDeliveryId() : "direct:" + event.eventId());
-        String idempotencyKey = event.idempotencyKey() != null
-                ? event.idempotencyKey()
-                : event.eventId().toString();
+        String deliveryId = leaseHandle != null ? leaseHandle.getDeliveryId() : null;
+
+        OutboxEnqueueCommand command = new OutboxEnqueueCommand(
+                UUID.randomUUID(),
+                deliveryId,
+                event.idempotencyKey(),
+                event.eventId(),
+                event.eventType(),
+                event.eventVersion(),
+                event.correlationId(),
+                event.causationId(),
+                "REPOSITORY",
+                event.aggregateId(),
+                topic,
+                event.partitionKey(),
+                payloadJson
+        );
 
         OutboxEnqueueResult result;
         if (leaseHandle != null) {
             leaseHandle.assertOwnership();
             result = outboxJdbcRepository.enqueueFenced(
-                    UUID.randomUUID(),
-                    deliveryId,
+                    command,
                     leaseHandle.getFencingToken(),
-                    leaseHandle.getOwnerInstanceId(),
-                    idempotencyKey,
-                    event.eventId(),
-                    topic,
-                    partitionKey,
-                    payloadJson
+                    leaseHandle.getOwnerInstanceId()
             );
         } else {
-            result = outboxJdbcRepository.enqueueDirect(
-                    UUID.randomUUID(),
-                    deliveryId,
-                    idempotencyKey,
-                    event.eventId(),
-                    topic,
-                    partitionKey,
-                    payloadJson
-            );
+            result = outboxJdbcRepository.enqueueDirect(command);
         }
 
+        logEnqueueResult(event, topic, result);
+    }
+
+    @Override
+    public void publishInCurrentTransaction(VorixEventEnvelope<?> event) {
+        String topic = kafkaTopicProperties.getEffectiveRepositoryEventsTopic();
+        String payloadJson = serializeEvent(event);
+
+        OutboxEnqueueCommand command = new OutboxEnqueueCommand(
+                UUID.randomUUID(),
+                null,
+                event.idempotencyKey(),
+                event.eventId(),
+                event.eventType(),
+                event.eventVersion(),
+                event.correlationId(),
+                event.causationId(),
+                "REPOSITORY",
+                event.aggregateId(),
+                topic,
+                event.partitionKey(),
+                payloadJson
+        );
+
+        OutboxEnqueueResult result = outboxJdbcRepository.enqueueInCurrentTransaction(command);
+        logEnqueueResult(event, topic, result);
+    }
+
+    private void logEnqueueResult(VorixEventEnvelope<?> event, String topic, OutboxEnqueueResult result) {
         if (result == OutboxEnqueueResult.ALREADY_ENQUEUED) {
-            log.info("AnalysisRequestedEvent already in outbox (deduplicated). EventId={}, IdempotencyKey={}",
-                    event.eventId(), idempotencyKey);
+            log.info("Outbox event deduplicated. EventType={}, EventId={}, IdempotencyKey={}",
+                    event.eventType(), event.eventId(), event.idempotencyKey());
         } else {
-            log.info("AnalysisRequestedEvent persisted to outbox. EventId={}, Topic={}, IdempotencyKey={}",
-                    event.eventId(), topic, idempotencyKey);
+            log.info("Outbox event persisted. EventType={}, EventId={}, Topic={}, PartitionKey={}",
+                    event.eventType(), event.eventId(), topic, event.partitionKey());
         }
     }
 
-    private String serializeEvent(AnalysisRequestedEvent event) {
+    private String serializeEvent(VorixEventEnvelope<?> event) {
         try {
             return objectMapper.writeValueAsString(event);
         } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Failed to serialize AnalysisRequestedEvent for outbox. EventId=" + event.eventId(), ex);
+            throw new IllegalStateException("Failed to serialize VorixEventEnvelope for outbox. EventId=" + event.eventId(), ex);
         }
     }
 }

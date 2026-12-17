@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 
 spring:
   application:
@@ -8,18 +8,33 @@ spring:
 management:
   endpoint:
     health:
-      show-details: always
-
+      show-details: when-authorized
   endpoints:
     web:
       exposure:
         include: health,info
 
-jwt:
-  secret: ${JWT_SECRET}
-  access-token-expiration: 900000
-  refresh-token-expiration: 604800000
+vorix:
+  gateway:
+    routes:
+      auth-uri: ${VORIX_AUTH_SERVICE_URI:http://localhost:8081}
+      project-uri: ${VORIX_PROJECT_SERVICE_URI:http://localhost:8082}
+      git-uri: ${VORIX_GIT_SERVICE_URI:http://localhost:8083}
+  security:
+    jwt:
+      issuer: ${VORIX_JWT_ISSUER:https://auth.vorix.internal}
+      audience: ${VORIX_JWT_ACCESS_AUDIENCE:vorix-api}
+      jwks-uri: ${VORIX_JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+      refresh-interval-ms: 300000
+      unknown-kid-cooldown-ms: 15000
+      max-stale-age-ms: 900000
+      clock-skew-seconds: 30
+    revocation:
+      root-public-keys-json: ${VORIX_REVOCATION_ROOT_PUBLIC_KEYS_JSON:{}}
+      signed-manifest-jws: ${VORIX_REVOCATION_SIGNED_MANIFEST_JWS:}
+      static-revoked-kids: ${VORIX_REVOKED_JWT_KIDS:}
+      require-bootstrap: ${VORIX_REVOCATION_REQUIRE_BOOTSTRAP:false}
 
 logging:
   level:
-    org.springframework.cloud.gateway: TRACE
+    org.springframework.cloud.gateway: INFO

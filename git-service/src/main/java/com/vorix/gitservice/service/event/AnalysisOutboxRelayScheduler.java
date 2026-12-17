@@ -1,9 +1,7 @@
 package com.vorix.gitservice.service.event;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vorix.gitservice.config.WebhookRecoveryProperties;
 import com.vorix.gitservice.domain.enums.FinalizeResult;
-import com.vorix.gitservice.domain.model.event.AnalysisRequestedEvent;
 import com.vorix.gitservice.domain.repository.AnalysisOutboxJdbcRepository;
 import com.vorix.gitservice.domain.repository.AnalysisOutboxJdbcRepository.ClaimedOutboxEvent;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -30,21 +28,18 @@ public class AnalysisOutboxRelayScheduler {
     private static final int MAX_ERROR_LENGTH = 2000;
 
     private final AnalysisOutboxJdbcRepository outboxJdbcRepository;
-    private final KafkaTemplate<String, AnalysisRequestedEvent> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final KafkaTemplate<String, String> kafkaTemplate;
     private final WebhookRecoveryProperties properties;
     private final MeterRegistry meterRegistry;
 
     public AnalysisOutboxRelayScheduler(
             AnalysisOutboxJdbcRepository outboxJdbcRepository,
-            KafkaTemplate<String, AnalysisRequestedEvent> kafkaTemplate,
-            ObjectMapper objectMapper,
+            KafkaTemplate<String, String> kafkaTemplate,
             WebhookRecoveryProperties properties,
             ObjectProvider<MeterRegistry> meterRegistryProvider
     ) {
         this.outboxJdbcRepository = outboxJdbcRepository;
         this.kafkaTemplate = kafkaTemplate;
-        this.objectMapper = objectMapper;
         this.properties = properties;
         this.meterRegistry = meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null;
     }
@@ -83,27 +78,27 @@ public class AnalysisOutboxRelayScheduler {
         int publishedCount = 0;
         long sendTimeoutMs = properties.getOutbox().getKafkaSendTimeout().toMillis();
 
-        // Kafka network I/O runs strictly outside any DB transaction
+        // Kafka network I/O runs strictly outside any DB transaction; raw pre-serialized JSON is published directly
         for (ClaimedOutboxEvent claimed : toPublish) {
             try {
-                AnalysisRequestedEvent event = objectMapper.readValue(claimed.payload(), AnalysisRequestedEvent.class);
-                ProducerRecord<String, AnalysisRequestedEvent> record = buildProducerRecord(claimed, event);
+                ProducerRecord<String, String> record = buildProducerRecord(claimed);
 
-                SendResult<String, AnalysisRequestedEvent> sendResult = kafkaTemplate
+                SendResult<String, String> sendResult = kafkaTemplate
                         .send(record)
                         .get(sendTimeoutMs, TimeUnit.MILLISECONDS);
 
                 FinalizeResult finalizeResult = markPublishedWithRetry(claimed, instanceId);
                 if (finalizeResult == FinalizeResult.OWNERSHIP_LOST) {
                     incrementMetric("vorix.outbox.ownership_lost", 1);
-                    log.warn("Kafka send acknowledged but outbox lease was lost before markPublished. OutboxId={}, EventId={}",
-                            claimed.id(), claimed.eventId());
+                    log.warn("Kafka send acknowledged but outbox lease was lost before markPublished. OutboxId={}, EventId={}, EventType={}",
+                            claimed.id(), claimed.eventId(), claimed.eventType());
                 } else {
                     publishedCount++;
                     incrementMetric("vorix.outbox.published", 1);
-                    log.info("Published AnalysisRequestedEvent from outbox. OutboxId={}, EventId={}, Topic={}, Partition={}, Offset={}",
+                    log.info("Published outbox event. OutboxId={}, EventId={}, EventType={}, Topic={}, Partition={}, Offset={}",
                             claimed.id(),
                             claimed.eventId(),
+                            claimed.eventType(),
                             sendResult != null && sendResult.getRecordMetadata() != null
                                     ? sendResult.getRecordMetadata().topic() : claimed.topic(),
                             sendResult != null && sendResult.getRecordMetadata() != null
@@ -123,7 +118,7 @@ public class AnalysisOutboxRelayScheduler {
     }
 
     private FinalizeResult markPublishedWithRetry(ClaimedOutboxEvent claimed, String instanceId) {
-        int maxRetries = properties.getRecovery().getFinalizationMaxRetries();
+        int maxRetries = Math.max(1, properties.getRecovery().getFinalizationMaxRetries());
         long baseDelayMs = Math.max(1L, properties.getRecovery().getFinalizationRetryBaseDelay().toMillis());
         DataAccessException lastEx = null;
 
@@ -139,7 +134,10 @@ public class AnalysisOutboxRelayScheduler {
                 }
             }
         }
-        throw lastEx;
+        if (lastEx != null) {
+            throw lastEx;
+        }
+        throw new IllegalStateException("Outbox finalization failed without a captured database exception");
     }
 
     private void handlePublishFailure(
@@ -156,8 +154,8 @@ public class AnalysisOutboxRelayScheduler {
                 );
                 if (result != FinalizeResult.OWNERSHIP_LOST) {
                     incrementMetric("vorix.outbox.terminal_failed", 1);
-                    log.error("Outbox event exhausted max attempts ({}) and is now terminal FAILED. OutboxId={}, EventId={}, DeliveryId={}",
-                            maxAttempts, claimed.id(), claimed.eventId(), claimed.deliveryId(), ex);
+                    log.error("Outbox event exhausted max attempts ({}) and is now terminal FAILED. OutboxId={}, EventId={}, EventType={}",
+                            maxAttempts, claimed.id(), claimed.eventId(), claimed.eventType(), ex);
                 }
             } else {
                 double backoffSeconds = computeBackoffWithJitterSeconds(claimed.attemptCount());
@@ -166,9 +164,9 @@ public class AnalysisOutboxRelayScheduler {
                 );
                 if (result != FinalizeResult.OWNERSHIP_LOST) {
                     incrementMetric("vorix.outbox.publish_failed", 1);
-                    log.warn("Outbox Kafka publish failed (attempt {}/{}). Scheduled retry in {}s. OutboxId={}, EventId={}",
+                    log.warn("Outbox Kafka publish failed (attempt {}/{}). Scheduled retry in {}s. OutboxId={}, EventId={}, EventType={}",
                             claimed.attemptCount(), maxAttempts, String.format("%.2f", backoffSeconds),
-                            claimed.id(), claimed.eventId(), ex);
+                            claimed.id(), claimed.eventId(), claimed.eventType(), ex);
                 }
             }
         } catch (Exception dbEx) {
@@ -186,22 +184,26 @@ public class AnalysisOutboxRelayScheduler {
         return delay * jitterFactor;
     }
 
-    private static ProducerRecord<String, AnalysisRequestedEvent> buildProducerRecord(
-            ClaimedOutboxEvent claimed,
-            AnalysisRequestedEvent event
-    ) {
-        ProducerRecord<String, AnalysisRequestedEvent> record = new ProducerRecord<>(
+    public static ProducerRecord<String, String> buildProducerRecord(ClaimedOutboxEvent claimed) {
+        ProducerRecord<String, String> record = new ProducerRecord<>(
                 claimed.topic(),
                 claimed.partitionKey(),
-                event
+                claimed.payload()
         );
-        record.headers().add(new RecordHeader("X-Vorix-Event-Id",
-                claimed.eventId().toString().getBytes(StandardCharsets.UTF_8)));
-        record.headers().add(new RecordHeader("X-GitHub-Delivery",
-                claimed.deliveryId().getBytes(StandardCharsets.UTF_8)));
-        record.headers().add(new RecordHeader("X-Vorix-Idempotency-Key",
-                claimed.idempotencyKey().getBytes(StandardCharsets.UTF_8)));
+        addHeader(record, "X-Vorix-Event-Id", claimed.eventId().toString());
+        addHeader(record, "X-Vorix-Event-Type", claimed.eventType());
+        addHeader(record, "X-Vorix-Event-Version", claimed.eventVersion());
+        addHeader(record, "X-Vorix-Idempotency-Key", claimed.idempotencyKey());
+        addHeader(record, "X-Correlation-Id", claimed.correlationId());
+        addHeader(record, "X-Causation-Id", claimed.causationId());
+        addHeader(record, "X-GitHub-Delivery", claimed.deliveryId());
         return record;
+    }
+
+    private static void addHeader(ProducerRecord<String, String> record, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            record.headers().add(new RecordHeader(key, value.getBytes(StandardCharsets.UTF_8)));
+        }
     }
 
     private void incrementMetric(String name, int amount) {

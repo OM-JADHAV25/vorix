@@ -51,6 +51,10 @@ public class InstallationTokenServiceImpl implements InstallationTokenService {
                         InstallationAccessTokenResponse.class
                 );
 
+        if (response == null || response.token() == null || response.token().isBlank() || response.expiresAt() == null) {
+            throw new IllegalStateException("GitHub did not return a valid installation access token for installation " + installationId);
+        }
+
         CachedInstallationToken cached = new CachedInstallationToken(response.token(), response.expiresAt());
 
         tokenCache.put(installationId, cached);

@@ -15,7 +15,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class WebhookDispatcherImplTest {
 
     @Mock private InstallationProcessor installationProcessor;
-    @Mock private RepositorySyncProcessor repositorySyncProcessor;
+    @Mock private InstallationRepositoriesProcessor installationRepositoriesProcessor;
     @Mock private PullRequestProcessor pullRequestProcessor;
     @Mock private PushProcessor pushProcessor;
     @Mock private CheckRunProcessor checkRunProcessor;
@@ -32,7 +32,7 @@ class WebhookDispatcherImplTest {
         dispatcher = new WebhookDispatcherImpl(
                 new ObjectMapper(),
                 installationProcessor,
-                repositorySyncProcessor,
+                installationRepositoriesProcessor,
                 pullRequestProcessor,
                 pushProcessor,
                 checkRunProcessor,
@@ -52,7 +52,7 @@ class WebhookDispatcherImplTest {
         verify(installationProcessor).process(actionPayload, "created");
 
         dispatcher.dispatch("installation_repositories", actionPayload);
-        verify(repositorySyncProcessor).process(actionPayload);
+        verify(installationRepositoriesProcessor).process(actionPayload);
 
         dispatcher.dispatch("push", "{\"ref\":\"refs/heads/main\"}");
         verify(pushProcessor).process("{\"ref\":\"refs/heads/main\"}");
@@ -85,7 +85,7 @@ class WebhookDispatcherImplTest {
 
         verifyNoInteractions(
                 installationProcessor,
-                repositorySyncProcessor,
+                installationRepositoriesProcessor,
                 pullRequestProcessor,
                 pushProcessor,
                 checkRunProcessor,

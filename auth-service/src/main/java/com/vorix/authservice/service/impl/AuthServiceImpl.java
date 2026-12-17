@@ -147,7 +147,7 @@ public class AuthServiceImpl implements AuthService {
                             "Failed login attempt for email=" + request.email()
                     );
 
-                    log.warn("Failed login attempt for email={}", request.email());
+                    log.warn("Failed login attempt");
 
                     return new AuthenticationException("Invalid email or password");
                 });
@@ -425,24 +425,19 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public void forgotPassword(ForgotPasswordRequest request) {
 
-        log.info("FORGOT PASSWORD CALLED: {}", request.email());
+        log.info("Forgot password flow requested");
 
         User user = userRepository.findByEmail(request.email()).orElse(null);
-
-        boolean shouldProcess = user != null
-                                && user.isActive()
-                                && !user.isDeleted();
 
         /*
          * IMPORTANT:
          * Never reveal whether email exists.
+         *
+         * Intentionally deferred hardening: response timing normalization to further
+         * mitigate forgot-password user enumeration attacks can be added via async
+         * dispatch or constant-time response shaping without blocking servlet threads.
          */
-
-        // TODO:
-        // Normalize execution timing to mitigate
-        // forgot-password user enumeration attacks.
-
-        if (shouldProcess) {
+        if (user != null && user.isActive() && !user.isDeleted()) {
 
             String rawToken = passwordResetTokenService.createPasswordResetToken(user);
 
@@ -462,7 +457,7 @@ public class AuthServiceImpl implements AuthService {
             log.info("Password reset email sent. UserId={}", user.getId());
         }
 
-        log.info("Forgot password flow completed for email={}", request.email());
+        log.info("Forgot password flow completed");
     }
 
     @Override

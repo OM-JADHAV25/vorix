@@ -1,0 +1,25 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+jwt:
+  issuer: https://auth.vorix.internal
+  access-audience: vorix-api
+  active-kid: vorix-test-k1
+  allow-ephemeral-dev-key: true
+  access-token-expiration: 900000
+  refresh-token-expiration: 604800000
+  service-token-expiration: 300000
+  delegated-token-expiration: 90000
+
+vorix:
+  security:
+    revocation:
+      require-bootstrap: false
+      kafka-enabled: false

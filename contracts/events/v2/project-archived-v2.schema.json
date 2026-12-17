@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vorix.dev/contracts/events/v2/project-archived-v2.schema.json",
+  "title": "PROJECT_ARCHIVED v2.0 Payload",
+  "type": "object",
+  "required": ["projectId", "lifecycleVersion", "archivedAt"],
+  "properties": {
+    "projectId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "ownerId": { "type": ["string", "null"], "format": "uuid" },
+    "lifecycleVersion": { "type": "integer", "minimum": 1 },
+    "archivedByUserId": { "type": ["string", "null"], "format": "uuid" },
+    "archivedAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

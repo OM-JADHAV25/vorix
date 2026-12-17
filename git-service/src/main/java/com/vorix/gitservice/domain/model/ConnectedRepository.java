@@ -19,8 +19,24 @@ public class ConnectedRepository extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "project_id", nullable = false)
-    private UUID projectId;
+    @Column(name = "project_id")
+    private Long projectId;
+
+    @Builder.Default
+    @Column(name = "link_version", nullable = false)
+    private long linkVersion = 0L;
+
+    @Column(name = "linked_at")
+    private Instant linkedAt;
+
+    @Column(name = "linked_by_user_id")
+    private UUID linkedByUserId;
+
+    @Column(name = "unlinked_at")
+    private Instant unlinkedAt;
+
+    @Column(name = "deactivated_at")
+    private Instant deactivatedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "installation_id", nullable = false)
@@ -48,7 +64,7 @@ public class ConnectedRepository extends BaseEntity {
     @Builder.Default
     private Boolean archived = false;
 
-    @Column(name = "disabled", nullable =false)
+    @Column(name = "disabled", nullable = false)
     @Builder.Default
     private Boolean disabled = false;
 
@@ -76,6 +92,4 @@ public class ConnectedRepository extends BaseEntity {
 
     @Column(name = "github_updated_at")
     private Instant githubUpdatedAt;
-
-
 }

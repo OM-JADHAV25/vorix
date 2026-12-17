@@ -1,10 +1,4 @@
 spring:
-  datasource:
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
-    driver-class-name: org.postgresql.Driver
-
   jpa:
     hibernate:
       ddl-auto: validate
@@ -13,20 +7,27 @@ spring:
   flyway:
     enabled: true
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
 github:
   webhook:
     secret: test-webhook-secret
   app:
-    app-id: ${GITHUB_APP_ID}
-    client-id: ${GITHUB_CLIENT_ID}
-    client-secret: ${GitHub_CLIENT_SECRET}
-    webhook-secret: ${GitHub_WEBHOOK_SECRET}
-    private-key-location: ${PRIVATE_KEY_LOCATION}
+    app-id: 123456
+    client-id: test-client-id
+    client-secret: test-client-secret
+    webhook-secret: test-webhook-secret
+    private-key-path: ""
+    private-key-pem: ""
 
 vorix:
   kafka:
     topics:
-      analysis-request: vorix.analysis.requests
+      analysis-request: vorix.git.repository.events
+      repository-events: vorix.git.repository.events
+      project-lifecycle: vorix.project.lifecycle
+      key-revocations: vorix.security.key-revocations
   webhook:
     recovery:
       sweeper-enabled: false

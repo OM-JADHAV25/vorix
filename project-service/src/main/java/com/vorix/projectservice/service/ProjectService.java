@@ -6,7 +6,6 @@ import com.vorix.projectservice.dto.response.ProjectResponse;
 import com.vorix.projectservice.entity.enums.ProjectStatus;
 import org.springframework.data.domain.Page;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface ProjectService {
@@ -25,11 +24,13 @@ public interface ProjectService {
             String direction
     );
 
-    ProjectResponse updateProject(
-            Long id,
-            UpdateProjectRequest request,
-            UUID ownerId
-    );
+    ProjectResponse updateProject(Long id, UpdateProjectRequest request, UUID ownerId);
+
+    ProjectResponse archiveProject(Long id, UUID ownerId);
+
+    ProjectResponse unarchiveProject(Long id, UUID ownerId);
+
+    ProjectResponse restoreProject(Long id, UUID ownerId);
 
     void softDeleteProject(Long id, UUID ownerId);
 

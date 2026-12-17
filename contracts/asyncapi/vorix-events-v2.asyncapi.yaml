@@ -1,0 +1,45 @@
+asyncapi: 3.0.0
+info:
+  title: Vorix Platform Event Contracts
+  version: 2.0.0
+  description: Canonical v2.0 claim-check Kafka event contracts for git-service, project-service, auth-service, and future context-service/agent-service.
+channels:
+  repositoryEvents:
+    address: vorix.git.repository.events
+    description: Repository lifecycle and lightweight analysis triggers partitioned strictly by repositoryId (UUID).
+    messages:
+      repositoryLinked:
+        name: REPOSITORY_LINKED
+        contentType: application/json
+      repositoryUnlinked:
+        name: REPOSITORY_UNLINKED
+        contentType: application/json
+      pushAnalysisRequested:
+        name: PUSH_ANALYSIS_REQUESTED
+        contentType: application/json
+      prAnalysisRequested:
+        name: PR_ANALYSIS_REQUESTED
+        contentType: application/json
+  projectLifecycle:
+    address: vorix.project.lifecycle
+    description: Authoritative project lifecycle events partitioned strictly by projectId (BIGINT stringified).
+    messages:
+      projectDeleted:
+        name: PROJECT_DELETED
+        contentType: application/json
+      projectArchived:
+        name: PROJECT_ARCHIVED
+        contentType: application/json
+      projectUnarchived:
+        name: PROJECT_UNARCHIVED
+        contentType: application/json
+      projectRestored:
+        name: PROJECT_RESTORED
+        contentType: application/json
+  securityKeyRevocations:
+    address: vorix.security.key-revocations
+    description: Compacted topic carrying offline REVOCATION_ROOT_KEY signed JWS revocation manifests.
+    messages:
+      signingKeyRevoked:
+        name: SIGNING_KEY_REVOKED
+        contentType: application/jose

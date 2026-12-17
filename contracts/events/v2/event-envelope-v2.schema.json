@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vorix.dev/contracts/events/v2/event-envelope-v2.schema.json",
+  "title": "Vorix Event Envelope v2.0",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "idempotencyKey",
+    "partitionKey",
+    "aggregateId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": {
+      "type": "string",
+      "enum": [
+        "REPOSITORY_LINKED",
+        "REPOSITORY_UNLINKED",
+        "PUSH_ANALYSIS_REQUESTED",
+        "PR_ANALYSIS_REQUESTED",
+        "PROJECT_DELETED",
+        "PROJECT_ARCHIVED",
+        "PROJECT_UNARCHIVED",
+        "PROJECT_RESTORED"
+      ]
+    },
+    "eventVersion": { "type": "string", "const": "2.0" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "causationId": { "type": ["string", "null"] },
+    "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "partitionKey": { "type": "string", "minLength": 1 },
+    "aggregateId": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

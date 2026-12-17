@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vorix.dev/contracts/common/rfc9457-problem-details.schema.json",
+  "title": "RFC 9457 Problem Details for Vorix HTTP APIs",
+  "type": "object",
+  "required": ["type", "title", "status"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "format": "uri",
+      "description": "Stable URI identifying the problem type (e.g. https://vorix.dev/problems/repository-already-linked)"
+    },
+    "title": {
+      "type": "string",
+      "description": "Short human-readable summary of the problem type"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string",
+      "description": "Safe human-readable explanation without stack traces, credentials, or SQL details"
+    },
+    "instance": {
+      "type": "string",
+      "description": "URI reference identifying the specific occurrence"
+    },
+    "errorCode": {
+      "type": "string",
+      "description": "Machine-readable Vorix error code (e.g. REPOSITORY_ALREADY_LINKED, GITHUB_REVERIFICATION_REQUIRED, GITHUB_RATE_LIMIT_EXCEEDED)"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Request correlation ID propagated via X-Correlation-Id"
+    },
+    "retryAfterSeconds": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Optional backoff duration in seconds for 429/503 responses"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": true
+}

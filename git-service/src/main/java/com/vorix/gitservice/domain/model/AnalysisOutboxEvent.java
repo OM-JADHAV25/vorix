@@ -27,7 +27,7 @@ public class AnalysisOutboxEvent {
     @Id
     private UUID id;
 
-    @Column(name = "delivery_id", nullable = false)
+    @Column(name = "delivery_id")
     private String deliveryId;
 
     @Column(name = "idempotency_key", nullable = false, unique = true)
@@ -35,6 +35,24 @@ public class AnalysisOutboxEvent {
 
     @Column(name = "event_id", nullable = false, unique = true)
     private UUID eventId;
+
+    @Column(name = "event_type", nullable = false, length = 100)
+    private String eventType;
+
+    @Column(name = "event_version", nullable = false, length = 16)
+    private String eventVersion;
+
+    @Column(name = "correlation_id", length = 128)
+    private String correlationId;
+
+    @Column(name = "causation_id", length = 128)
+    private String causationId;
+
+    @Column(name = "aggregate_type", nullable = false, length = 64)
+    private String aggregateType;
+
+    @Column(name = "aggregate_id", length = 128)
+    private String aggregateId;
 
     @Column(name = "topic", nullable = false)
     private String topic;

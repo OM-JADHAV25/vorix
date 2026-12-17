@@ -44,32 +44,4 @@ public class CheckRunProcessorImpl implements CheckRunProcessor {
             throw new RuntimeException(ex);
         }
     }
-
-    private void handleCreated(CheckRunWebhookPayload payload) {
-
-        log.info(
-                "Check Run {} created for repository {}",
-                payload.checkRun().id(),
-                payload.repository().fullName()
-        );
-    }
-
-    private void handleRerequested(CheckRunWebhookPayload payload) {
-
-        log.info("Check Run {} rerequested", payload.checkRun().id());
-    }
-
-    private void handleCompleted(CheckRunWebhookPayload payload) {
-
-        log.info(
-                "Check Run {} completed with conclusion {}",
-                payload.checkRun().id(),
-                payload.checkRun().conclusion()
-        );
-    }
-
-    private void handleRequestedAction(CheckRunWebhookPayload payload) {
-
-        log.info("Requested action received for Check Run {}", payload.checkRun().id());
-    }
 }

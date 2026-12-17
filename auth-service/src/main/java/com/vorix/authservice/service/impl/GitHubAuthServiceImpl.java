@@ -24,7 +24,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -62,7 +61,7 @@ public class GitHubAuthServiceImpl implements GitHubAuthService {
 
         return userAuthProviderRepository
                 .findByProviderAndProviderId(AuthProvider.GITHUB, gitHubUser.providerId())
-                .map(UserAuthProvider::getUser)
+                .map(provider -> provider.getUser())
                 .orElseGet(() -> {
 
                     User user = userRepository
@@ -77,7 +76,7 @@ public class GitHubAuthServiceImpl implements GitHubAuthService {
 
                                     return userRepository.findByEmail(gitHubUser.email()).orElseThrow(() -> ex);
                                 }
-                            });;
+                            });
 
                     linkGitHubProvider(user, gitHubUser);
 
@@ -151,16 +150,6 @@ public class GitHubAuthServiceImpl implements GitHubAuthService {
 
             log.info("GitHub provider already linked. UserId={}", user.getId());
         }
-    }
-
-    private String generateUsername(String email) {
-
-        String base = email.substring(0, email.indexOf('@'));
-
-        return base + "_"
-                + UUID.randomUUID()
-                .toString()
-                .substring(0, 8);
     }
 
     private void validateUser(User user) {

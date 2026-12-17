@@ -10,6 +10,7 @@ import com.vorix.authservice.security.oauth.GitHubOAuthProperties;
 import com.vorix.authservice.service.GitHubOAuthClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -86,11 +87,18 @@ public class GitHubOAuthClientImpl implements GitHubOAuthClient{
 
         try {
 
-            return restClient.get()
-                             .uri(USER_URL)
-                             .headers(headers -> headers.setBearerAuth(accessToken))
-                             .retrieve()
-                             .body(GitHubUserResponse.class);
+            GitHubUserResponse user = restClient.method(HttpMethod.GET)
+                                                .uri(USER_URL)
+                                                .headers(headers -> headers.setBearerAuth(accessToken))
+                                                .retrieve()
+                                                .body(GitHubUserResponse.class);
+
+            if (user == null) {
+
+                throw new AuthenticationException("GitHub did not return user information");
+            }
+
+            return user;
 
         } catch (RestClientException ex) {
 
@@ -104,7 +112,7 @@ public class GitHubOAuthClientImpl implements GitHubOAuthClient{
 
         try {
 
-            GitHubEmailResponse[] emails = restClient.get()
+            GitHubEmailResponse[] emails = restClient.method(HttpMethod.GET)
                                                      .uri(EMAILS_URL)
                                                      .headers(headers -> headers.setBearerAuth(accessToken))
                                                      .retrieve()
@@ -116,8 +124,8 @@ public class GitHubOAuthClientImpl implements GitHubOAuthClient{
             }
 
             return Arrays.stream(emails)
-                    .filter(GitHubEmailResponse::primary)
-                    .filter(GitHubEmailResponse::verified)
+                    .filter(email -> email.primary())
+                    .filter(email -> email.verified())
                     .findFirst()
                     .orElseThrow(() -> new AuthenticationException("No primary verified GitHub email found"));
 
