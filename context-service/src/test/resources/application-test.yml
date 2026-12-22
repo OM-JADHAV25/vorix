@@ -16,3 +16,13 @@ management:
   endpoint:
     health:
       show-details: always
+
+vorix:
+  instance:
+    id: context-service-test-1
+  security:
+    revocation:
+      require-bootstrap: false
+      kafka-enabled: false
+    auth-client:
+      client-secret: test-only-secret-not-for-prod

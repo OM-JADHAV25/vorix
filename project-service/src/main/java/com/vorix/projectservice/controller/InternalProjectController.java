@@ -36,6 +36,7 @@ public class InternalProjectController {
         UNLINK_REPOSITORY,
         READ_PROJECT,
         QUERY_CONTEXT,
+        MUTATE_CONTEXT_INDEX,
         RUN_AGENT
     }
 

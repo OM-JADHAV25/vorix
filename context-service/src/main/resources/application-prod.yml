@@ -12,3 +12,18 @@ spring:
 
   flyway:
     enabled: true
+
+management:
+  endpoint:
+    health:
+      show-details: never
+    env:
+      show-values: never
+    configprops:
+      show-values: never
+
+vorix:
+  security:
+    revocation:
+      require-bootstrap: true
+      kafka-enabled: ${VORIX_REVOCATION_KAFKA_ENABLED:true}

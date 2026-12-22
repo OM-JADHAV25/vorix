@@ -73,6 +73,8 @@ class ProjectControllerIntegrationTest extends PostgresTestSupport {
 
         String ownerAccessJwt = mintAccessToken("proj-k1", ownerId);
         String ownerDelegatedJwt = mintDelegatedToken("proj-k1", ownerId, "git-service", "project-service", "internal:projects:authorize internal:projects:read");
+        String contextOwnerDelegatedJwt = mintDelegatedToken("proj-k1", ownerId, "context-service", "project-service", "internal:projects:authorize");
+        String contextOtherDelegatedJwt = mintDelegatedToken("proj-k1", otherUserId, "context-service", "project-service", "internal:projects:authorize");
         String otherDelegatedJwt = mintDelegatedToken("proj-k1", otherUserId, "git-service", "project-service", "internal:projects:authorize");
         String serviceLifecycleJwt = mintServiceToken("proj-k1", "git-service", "project-service", "internal:projects:lifecycle:read");
 
@@ -131,6 +133,22 @@ class ProjectControllerIntegrationTest extends PostgresTestSupport {
                 .andExpect(jsonPath("$.allowed").value(false))
                 .andExpect(jsonPath("$.reasonCode").value("NOT_PROJECT_OWNER"));
 
+        // 4b. Context Service distinct MUTATE_CONTEXT_INDEX action: allowed for owner on ACTIVE, denied for non-owner
+        mockMvc.perform(post("/internal/v1/projects/" + projectId + "/authorize")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + contextOwnerDelegatedJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"MUTATE_CONTEXT_INDEX\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(true));
+
+        mockMvc.perform(post("/internal/v1/projects/" + projectId + "/authorize")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + contextOtherDelegatedJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"MUTATE_CONTEXT_INDEX\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false))
+                .andExpect(jsonPath("$.reasonCode").value("NOT_PROJECT_OWNER"));
+
         // 5. Archive project -> emits PROJECT_ARCHIVED outbox, denies LINK_REPOSITORY, allows QUERY_CONTEXT & UNLINK_REPOSITORY
         mockMvc.perform(post("/api/v1/projects/" + projectId + "/archive")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAccessJwt))
@@ -151,6 +169,15 @@ class ProjectControllerIntegrationTest extends PostgresTestSupport {
                         .content("{\"action\":\"QUERY_CONTEXT\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.allowed").value(true));
+
+        // Archived project denies MUTATE_CONTEXT_INDEX even while allowing QUERY_CONTEXT
+        mockMvc.perform(post("/internal/v1/projects/" + projectId + "/authorize")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + contextOwnerDelegatedJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"MUTATE_CONTEXT_INDEX\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false))
+                .andExpect(jsonPath("$.reasonCode").value("PROJECT_ARCHIVED"));
 
         // 6. Lifecycle-state endpoint works for SERVICE JWT
         mockMvc.perform(get("/internal/v1/projects/" + projectId + "/lifecycle-state")

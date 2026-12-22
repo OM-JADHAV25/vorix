@@ -5,6 +5,12 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
+vorix:
+  security:
+    revocation:
+      require-bootstrap: ${VORIX_REVOCATION_REQUIRE_BOOTSTRAP:false}
+      kafka-enabled: ${VORIX_REVOCATION_KAFKA_ENABLED:false}
+
 logging:
   level:
     org.flywaydb: INFO

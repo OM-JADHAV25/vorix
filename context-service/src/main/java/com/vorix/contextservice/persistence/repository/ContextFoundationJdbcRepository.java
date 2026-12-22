@@ -52,6 +52,19 @@ public class ContextFoundationJdbcRepository {
                 .update();
     }
 
+    public Optional<ProjectLifecycleStatus> findProjectLifecycleStatus(long projectId) {
+        SafeProjectIdValidator.requireValid(projectId);
+        return jdbcClient.sql("""
+                        SELECT status
+                        FROM context_project_lifecycle_state
+                        WHERE project_id = :projectId
+                        """)
+                .param("projectId", projectId)
+                .query(String.class)
+                .optional()
+                .map(ProjectLifecycleStatus::valueOf);
+    }
+
     public int upsertRepositoryState(
             UUID repositoryId,
             Long currentProjectId,

@@ -24,6 +24,9 @@ spring:
     baseline-version: 0
     validate-on-migrate: true
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
 management:
   endpoints:
     web:
@@ -33,11 +36,24 @@ management:
     health:
       probes:
         enabled: true
-      show-details: when-authorized
+      show-details: never
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db,contextDatabaseExtensions,revocationSecurity,jwksState
+    env:
+      show-values: never
+    configprops:
+      show-values: never
 
 vorix:
+  instance:
+    # Mandatory, unique, stable per-replica identifier (e.g. StatefulSet ordinal context-service-0).
+    # No shared or volatile HOSTNAME fallback is permitted (AUDIT-01).
+    id: ${VORIX_INSTANCE_ID:}
   context:
-    instance-id: ${VORIX_INSTANCE_ID:${spring.application.name}-${random.uuid}}
+    instance-id: ${vorix.instance.id}
     staging-dir: ${VORIX_CONTEXT_STAGING_DIR:${java.io.tmpdir}/vorix-context-staging}
     vector:
       default-dimensions: ${VORIX_CONTEXT_VECTOR_DIMENSIONS:1024}
@@ -56,3 +72,43 @@ vorix:
       batch-size: ${VORIX_CONTEXT_OUTBOX_BATCH_SIZE:20}
       max-attempts: ${VORIX_CONTEXT_OUTBOX_MAX_ATTEMPTS:10}
       poll-interval: ${VORIX_CONTEXT_OUTBOX_POLL_INTERVAL:5s}
+  security:
+    jwt:
+      issuer: ${VORIX_JWT_ISSUER:https://auth.vorix.internal}
+      jwks-uri: ${VORIX_JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+      access-audience: ${VORIX_JWT_ACCESS_AUDIENCE:vorix-api}
+      service-audience: ${VORIX_JWT_CONTEXT_AUDIENCE:context-service}
+      clock-skew: ${VORIX_JWT_CLOCK_SKEW:30s}
+      refresh-interval: ${VORIX_JWT_JWKS_REFRESH_INTERVAL:5m}
+      unknown-kid-cooldown: ${VORIX_JWT_UNKNOWN_KID_COOLDOWN:15s}
+      max-stale-age: ${VORIX_JWT_MAX_STALE_AGE:15m}
+      connect-timeout: ${VORIX_JWT_JWKS_CONNECT_TIMEOUT:2s}
+      read-timeout: ${VORIX_JWT_JWKS_READ_TIMEOUT:3s}
+      require-initial-jwks-for-readiness: ${VORIX_JWT_REQUIRE_INITIAL_JWKS_READINESS:false}
+    revocation:
+      root-public-keys-json: ${VORIX_REVOCATION_ROOT_PUBLIC_KEYS_JSON:{}}
+      signed-manifest-jws: ${VORIX_REVOCATION_SIGNED_MANIFEST_JWS:}
+      signed-manifest-path: ${VORIX_REVOCATION_SIGNED_MANIFEST_PATH:}
+      fallback-manifest-uri: ${VORIX_REVOCATION_MANIFEST_URI:}
+      static-revoked-kids: ${VORIX_REVOKED_JWT_KIDS:}
+      require-bootstrap: ${VORIX_REVOCATION_REQUIRE_BOOTSTRAP:true}
+      kafka-enabled: ${VORIX_REVOCATION_KAFKA_ENABLED:true}
+      topic: ${VORIX_KAFKA_KEY_REVOCATIONS_TOPIC:vorix.security.key-revocations}
+      persistence-retry-backoff: ${VORIX_REVOCATION_PERSISTENCE_RETRY_BACKOFF:1s}
+      persistence-max-retries: ${VORIX_REVOCATION_PERSISTENCE_MAX_RETRIES:3}
+      recovery-probe-interval: ${VORIX_REVOCATION_RECOVERY_PROBE_INTERVAL:2s}
+      kafka-outage-fallback-max-manifest-age: ${VORIX_REVOCATION_KAFKA_OUTAGE_FALLBACK_MAX_AGE:15m}
+    auth-client:
+      base-url: ${VORIX_AUTH_SERVICE_URI:http://localhost:8081}
+      client-id: ${VORIX_AUTH_CLIENT_ID:context-service}
+      client-secret: ${VORIX_AUTH_CLIENT_SECRET:}
+      connect-timeout: ${VORIX_AUTH_CONNECT_TIMEOUT:2s}
+      read-timeout: ${VORIX_AUTH_READ_TIMEOUT:3s}
+    authority:
+      project-service-base-url: ${VORIX_PROJECT_SERVICE_URI:http://localhost:8082}
+      git-service-base-url: ${VORIX_GIT_SERVICE_URI:http://localhost:8083}
+      connect-timeout: ${VORIX_AUTHORITY_CONNECT_TIMEOUT:2s}
+      read-timeout: ${VORIX_AUTHORITY_READ_TIMEOUT:3s}
+      max-connections: ${VORIX_AUTHORITY_MAX_CONNECTIONS:32}
+      allowed-delegated-actors: ${VORIX_ALLOWED_DELEGATED_ACTORS:agent-service}
+      allowed-service-callers: ${VORIX_ALLOWED_SERVICE_CALLERS:agent-service}
