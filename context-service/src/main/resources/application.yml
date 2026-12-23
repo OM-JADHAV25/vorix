@@ -96,6 +96,33 @@ vorix:
       retry-initial-delay: ${VORIX_CONTEXT_OUTBOX_RETRY_INITIAL_DELAY:2s}
       retry-max-delay: ${VORIX_CONTEXT_OUTBOX_RETRY_MAX_DELAY:5m}
       retry-jitter-factor: ${VORIX_CONTEXT_OUTBOX_RETRY_JITTER:0.20}
+    staging:
+      root: ${VORIX_CONTEXT_STAGING_ROOT:${VORIX_CONTEXT_STAGING_DIR:${java.io.tmpdir}/vorix-context-staging}}
+      orphan-cleanup-enabled: ${VORIX_CONTEXT_STAGING_ORPHAN_CLEANUP_ENABLED:true}
+      orphan-cleanup-interval: ${VORIX_CONTEXT_STAGING_ORPHAN_CLEANUP_INTERVAL:15m}
+      orphan-max-age: ${VORIX_CONTEXT_STAGING_ORPHAN_MAX_AGE:30m}
+      snapshot-ttl: ${VORIX_CONTEXT_SNAPSHOT_TTL:6h}
+      shared-filesystem: ${VORIX_CONTEXT_STAGING_SHARED_FILESYSTEM:true}
+    snapshot:
+      incremental-max-changed-files: ${VORIX_CONTEXT_SNAPSHOT_INCREMENTAL_MAX_FILES:150}
+      blob-batch-size: ${VORIX_CONTEXT_SNAPSHOT_BLOB_BATCH_SIZE:50}
+      connect-timeout: ${VORIX_CONTEXT_SNAPSHOT_CONNECT_TIMEOUT:3s}
+      read-timeout: ${VORIX_CONTEXT_SNAPSHOT_READ_TIMEOUT:60s}
+      max-compressed-bytes: ${VORIX_CONTEXT_SNAPSHOT_MAX_COMPRESSED_BYTES:262144000}
+      max-uncompressed-bytes: ${VORIX_CONTEXT_SNAPSHOT_MAX_UNCOMPRESSED_BYTES:536870912}
+      max-single-file-bytes: ${VORIX_CONTEXT_SNAPSHOT_MAX_FILE_BYTES:1048576}
+      max-file-count: ${VORIX_CONTEXT_SNAPSHOT_MAX_FILE_COUNT:50000}
+      max-compression-ratio: ${VORIX_CONTEXT_SNAPSHOT_MAX_COMPRESSION_RATIO:30.0}
+      ratio-check-min-uncompressed-bytes: ${VORIX_CONTEXT_SNAPSHOT_RATIO_MIN_BYTES:1048576}
+      max-directory-depth: ${VORIX_CONTEXT_SNAPSHOT_MAX_DEPTH:32}
+      max-path-length: ${VORIX_CONTEXT_SNAPSHOT_MAX_PATH_LENGTH:512}
+      max-filename-length: ${VORIX_CONTEXT_SNAPSHOT_MAX_FILENAME_LENGTH:255}
+      max-extraction-duration: ${VORIX_CONTEXT_SNAPSHOT_MAX_EXTRACTION_DURATION:5m}
+      max-line-length-chars: ${VORIX_CONTEXT_SNAPSHOT_MAX_LINE_LENGTH:10000}
+      reject-duplicate-entries: true
+      reject-case-collisions: true
+      reject-symlinks: true
+      strip-single-top-level-directory: true
   security:
     jwt:
       issuer: ${VORIX_JWT_ISSUER:https://auth.vorix.internal}

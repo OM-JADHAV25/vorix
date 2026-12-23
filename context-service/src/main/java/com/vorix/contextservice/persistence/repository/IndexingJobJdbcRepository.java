@@ -99,7 +99,7 @@ public class IndexingJobJdbcRepository {
                             clock_timestamp()
                         )
                         ON CONFLICT (job_dedup_key)
-                        WHERE status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RUNNING', 'RETRY_WAIT')
+                        WHERE status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RUNNING', 'RETRY_WAIT', 'SNAPSHOT_READY')
                         DO NOTHING
                         """)
                 .param("jobId", cmd.jobId())
@@ -172,13 +172,134 @@ public class IndexingJobJdbcRepository {
                                   j.pull_request_number, j.trigger_type, j.trigger_event_id, j.correlation_id,
                                   j.force_full, j.priority, j.job_dedup_key, j.active_generation_id,
                                   j.status, j.attempt_count, j.max_attempts, j.fencing_token,
-                                  j.locked_by, j.locked_at, j.lease_expires_at, j.next_run_at
+                                  j.locked_by, j.locked_at, j.lease_expires_at, j.next_run_at,
+                                  j.acquired_snapshot_id, j.checkpoint_stage
                         """)
                 .param("instanceId", instanceId)
                 .param("leaseSeconds", leaseSeconds)
                 .param("batchSize", batchSize)
                 .query(IndexingJobJdbcRepository::mapJobRow)
                 .list());
+    }
+
+    /**
+     * Atomically claims eligible SNAPSHOT_READY jobs for downstream C5+ resumption using
+     * FOR UPDATE SKIP LOCKED (AUDIT-02). Preserves acquired_snapshot_id, advances fencing_token,
+     * and excludes archived/deleted projects and unlinked/superseded-linkVersion repositories.
+     */
+    public List<IndexingJobRecord> claimNextSnapshotReadyJobs(String instanceId, long leaseSeconds, int batchSize) {
+        return requiresNewTx.execute(status -> jdbcClient.sql("""
+                        WITH due AS (
+                            SELECT j.job_id
+                            FROM context_indexing_jobs j
+                            WHERE j.status = 'SNAPSHOT_READY'
+                              AND j.acquired_snapshot_id IS NOT NULL
+                              AND j.next_run_at <= clock_timestamp()
+                              AND j.attempt_count < j.max_attempts
+                              AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM context_project_lifecycle_state p
+                                  WHERE p.project_id = j.project_id
+                                    AND p.status IN ('SOFT_DELETED', 'HARD_DELETED', 'ARCHIVED')
+                              )
+                              AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM context_repository_state r
+                                  WHERE r.repository_id = j.repository_id
+                                    AND (
+                                        r.status = 'UNLINKED'
+                                        OR r.highest_seen_link_version <> j.link_version
+                                        OR r.current_project_id IS DISTINCT FROM j.project_id
+                                    )
+                              )
+                            ORDER BY j.priority ASC, j.checkpoint_updated_at ASC NULLS LAST, j.created_at ASC, j.job_id ASC
+                            LIMIT :batchSize
+                            FOR UPDATE SKIP LOCKED
+                        )
+                        UPDATE context_indexing_jobs j
+                        SET status = 'RUNNING',
+                            fencing_token = j.fencing_token + 1,
+                            locked_by = :instanceId,
+                            locked_at = clock_timestamp(),
+                            lease_expires_at = clock_timestamp()
+                                               + make_interval(secs => CAST(:leaseSeconds AS DOUBLE PRECISION)),
+                            updated_at = clock_timestamp()
+                        FROM due
+                        WHERE j.job_id = due.job_id
+                        RETURNING j.job_id, j.project_id, j.repository_id, j.link_version, j.default_branch,
+                                  j.ref_name, j.base_commit_sha, j.target_commit_sha, j.commit_resolution_source,
+                                  j.pull_request_number, j.trigger_type, j.trigger_event_id, j.correlation_id,
+                                  j.force_full, j.priority, j.job_dedup_key, j.active_generation_id,
+                                  j.status, j.attempt_count, j.max_attempts, j.fencing_token,
+                                  j.locked_by, j.locked_at, j.lease_expires_at, j.next_run_at,
+                                  j.acquired_snapshot_id, j.checkpoint_stage
+                        """)
+                .param("instanceId", instanceId)
+                .param("leaseSeconds", leaseSeconds)
+                .param("batchSize", batchSize)
+                .query(IndexingJobJdbcRepository::mapJobRow)
+                .list());
+    }
+
+    /**
+     * Fenced fallback for a resumed SNAPSHOT_READY job whose staged snapshot expired or became
+     * inaccessible before downstream processing completed (AUDIT-02 / AUDIT-06): clears the
+     * stale acquired_snapshot_id and transitions RUNNING -> QUEUED so a worker re-acquires cleanly.
+     */
+    public JobFenceResult requeueForReacquisitionFenced(
+            UUID jobId,
+            long fencingToken,
+            String instanceId,
+            String reasonCode,
+            String sanitizedDetail
+    ) {
+        return requiresNewTx.execute(status -> {
+            int updated = jdbcClient.sql("""
+                            UPDATE context_indexing_jobs j
+                            SET status = 'QUEUED',
+                                acquired_snapshot_id = NULL,
+                                checkpoint_stage = 'PENDING',
+                                checkpoint_updated_at = clock_timestamp(),
+                                locked_by = NULL,
+                                lease_expires_at = NULL,
+                                next_run_at = clock_timestamp(),
+                                last_error_code = :reasonCode,
+                                last_error_detail = :detail,
+                                updated_at = clock_timestamp()
+                            WHERE j.job_id = :jobId
+                              AND j.status = 'RUNNING'
+                              AND j.fencing_token = :fencingToken
+                              AND j.locked_by = :instanceId
+                              AND j.lease_expires_at IS NOT NULL
+                              AND j.lease_expires_at > clock_timestamp()
+                              AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM context_project_lifecycle_state p
+                                  WHERE p.project_id = j.project_id
+                                    AND p.status IN ('SOFT_DELETED', 'HARD_DELETED', 'ARCHIVED')
+                              )
+                              AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM context_repository_state r
+                                  WHERE r.repository_id = j.repository_id
+                                    AND (
+                                        r.status = 'UNLINKED'
+                                        OR r.highest_seen_link_version <> j.link_version
+                                        OR r.current_project_id IS DISTINCT FROM j.project_id
+                                    )
+                              )
+                            """)
+                    .param("reasonCode", reasonCode)
+                    .param("detail", sanitizedDetail)
+                    .param("jobId", jobId)
+                    .param("fencingToken", fencingToken)
+                    .param("instanceId", instanceId)
+                    .update();
+            if (updated == 1) {
+                return JobFenceResult.TRANSITIONED;
+            }
+            return resolveZeroRowResult(jobId, fencingToken, IndexingJobStatus.QUEUED);
+        });
     }
 
     public boolean hasActiveLease(UUID jobId, long fencingToken, String instanceId) {
@@ -347,6 +468,67 @@ public class IndexingJobJdbcRepository {
             return JobFenceResult.TRANSITIONED;
         }
         return resolveZeroRowResult(jobId, fencingToken, IndexingJobStatus.COMPLETED);
+    }
+
+    /**
+     * Atomically checkpoints a RUNNING job into non-terminal SNAPSHOT_READY inside the caller's
+     * active transaction alongside snapshot metadata persistence (C4). Does NOT set completed_at.
+     */
+    public JobFenceResult markSnapshotReadyFencedInCurrentTx(
+            UUID jobId,
+            long fencingToken,
+            String instanceId,
+            UUID snapshotId,
+            String resolvedCommitSha,
+            CommitResolutionSource resolutionSource
+    ) {
+        int updated = jdbcClient.sql("""
+                        UPDATE context_indexing_jobs j
+                        SET status = 'SNAPSHOT_READY',
+                            acquired_snapshot_id = :snapshotId,
+                            target_commit_sha = :resolvedCommitSha,
+                            commit_resolution_source = :resolutionSource,
+                            checkpoint_stage = 'SNAPSHOT_ACQUIRED',
+                            checkpoint_updated_at = clock_timestamp(),
+                            locked_by = NULL,
+                            lease_expires_at = NULL,
+                            last_error_code = NULL,
+                            last_error_detail = NULL,
+                            updated_at = clock_timestamp()
+                        WHERE j.job_id = :jobId
+                          AND j.status = 'RUNNING'
+                          AND j.fencing_token = :fencingToken
+                          AND j.locked_by = :instanceId
+                          AND j.lease_expires_at IS NOT NULL
+                          AND j.lease_expires_at > clock_timestamp()
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM context_project_lifecycle_state p
+                              WHERE p.project_id = j.project_id
+                                AND p.status IN ('SOFT_DELETED', 'HARD_DELETED', 'ARCHIVED')
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM context_repository_state r
+                              WHERE r.repository_id = j.repository_id
+                                AND (
+                                    r.status = 'UNLINKED'
+                                    OR r.highest_seen_link_version <> j.link_version
+                                    OR r.current_project_id IS DISTINCT FROM j.project_id
+                                )
+                          )
+                        """)
+                .param("snapshotId", snapshotId)
+                .param("resolvedCommitSha", resolvedCommitSha)
+                .param("resolutionSource", resolutionSource.name())
+                .param("jobId", jobId)
+                .param("fencingToken", fencingToken)
+                .param("instanceId", instanceId)
+                .update();
+        if (updated == 1) {
+            return JobFenceResult.TRANSITIONED;
+        }
+        return resolveZeroRowResult(jobId, fencingToken, IndexingJobStatus.SNAPSHOT_READY);
     }
 
     public JobFenceResult markCompletedFenced(UUID jobId, long fencingToken, String instanceId) {
@@ -634,7 +816,7 @@ public class IndexingJobJdbcRepository {
                                 last_error_detail = 'Cancelled because project was tombstoned/archived or repository link version moved.',
                                 completed_at = clock_timestamp(),
                                 updated_at = clock_timestamp()
-                            WHERE j.status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT')
+                            WHERE j.status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY')
                               AND (
                                   EXISTS (
                                       SELECT 1 FROM context_project_lifecycle_state p
@@ -688,7 +870,7 @@ public class IndexingJobJdbcRepository {
                                 completed_at = clock_timestamp(),
                                 updated_at = clock_timestamp()
                             WHERE project_id = :projectId
-                              AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'RUNNING')
+                              AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY', 'RUNNING')
                             """)
                     .param("reasonCode", reasonCode)
                     .param("projectId", projectId)
@@ -702,7 +884,7 @@ public class IndexingJobJdbcRepository {
                             completed_at = clock_timestamp(),
                             updated_at = clock_timestamp()
                         WHERE project_id = :projectId
-                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT')
+                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY')
                         """)
                 .param("reasonCode", reasonCode)
                 .param("projectId", projectId)
@@ -728,7 +910,7 @@ public class IndexingJobJdbcRepository {
                                 updated_at = clock_timestamp()
                             WHERE repository_id = :repositoryId
                               AND link_version <= :maxLinkVersion
-                              AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'RUNNING')
+                              AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY', 'RUNNING')
                             """)
                     .param("reasonCode", reasonCode)
                     .param("repositoryId", repositoryId)
@@ -744,7 +926,7 @@ public class IndexingJobJdbcRepository {
                             updated_at = clock_timestamp()
                         WHERE repository_id = :repositoryId
                           AND link_version <= :maxLinkVersion
-                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT')
+                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY')
                         """)
                 .param("reasonCode", reasonCode)
                 .param("repositoryId", repositoryId)
@@ -771,7 +953,7 @@ public class IndexingJobJdbcRepository {
                         WHERE repository_id = :repositoryId
                           AND link_version = :linkVersion
                           AND ref_name = :refName
-                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'RUNNING')
+                          AND status IN ('DEFERRED_AWAITING_LINK', 'QUEUED', 'RETRY_WAIT', 'SNAPSHOT_READY', 'RUNNING')
                         """)
                 .param("reasonCode", reasonCode)
                 .param("repositoryId", repositoryId)
@@ -787,7 +969,8 @@ public class IndexingJobJdbcRepository {
                                pull_request_number, trigger_type, trigger_event_id, correlation_id,
                                force_full, priority, job_dedup_key, active_generation_id,
                                status, attempt_count, max_attempts, fencing_token,
-                               locked_by, locked_at, lease_expires_at, next_run_at
+                               locked_by, locked_at, lease_expires_at, next_run_at,
+                               acquired_snapshot_id, checkpoint_stage
                         FROM context_indexing_jobs
                         WHERE job_id = :jobId
                         """)
@@ -803,7 +986,8 @@ public class IndexingJobJdbcRepository {
                                pull_request_number, trigger_type, trigger_event_id, correlation_id,
                                force_full, priority, job_dedup_key, active_generation_id,
                                status, attempt_count, max_attempts, fencing_token,
-                               locked_by, locked_at, lease_expires_at, next_run_at
+                               locked_by, locked_at, lease_expires_at, next_run_at,
+                               acquired_snapshot_id, checkpoint_stage
                         FROM context_indexing_jobs
                         WHERE repository_id = :repositoryId
                         ORDER BY created_at ASC
@@ -926,7 +1110,9 @@ public class IndexingJobJdbcRepository {
                 rs.getString("locked_by"),
                 toInstant(rs.getTimestamp("locked_at")),
                 toInstant(rs.getTimestamp("lease_expires_at")),
-                toInstant(rs.getTimestamp("next_run_at"))
+                toInstant(rs.getTimestamp("next_run_at")),
+                rs.getObject("acquired_snapshot_id", UUID.class),
+                rs.getString("checkpoint_stage")
         );
     }
 

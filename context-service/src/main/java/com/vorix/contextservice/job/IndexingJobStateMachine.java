@@ -22,8 +22,11 @@ public final class IndexingJobStateMachine {
         ALLOWED_TRANSITIONS.put(IndexingJobStatus.QUEUED,
                 EnumSet.of(IndexingJobStatus.RUNNING, IndexingJobStatus.CANCELLED));
         ALLOWED_TRANSITIONS.put(IndexingJobStatus.RUNNING,
-                EnumSet.of(IndexingJobStatus.COMPLETED, IndexingJobStatus.RETRY_WAIT, IndexingJobStatus.FAILED, IndexingJobStatus.CANCELLED));
+                EnumSet.of(IndexingJobStatus.COMPLETED, IndexingJobStatus.RETRY_WAIT, IndexingJobStatus.SNAPSHOT_READY,
+                        IndexingJobStatus.FAILED, IndexingJobStatus.CANCELLED));
         ALLOWED_TRANSITIONS.put(IndexingJobStatus.RETRY_WAIT,
+                EnumSet.of(IndexingJobStatus.RUNNING, IndexingJobStatus.CANCELLED, IndexingJobStatus.FAILED));
+        ALLOWED_TRANSITIONS.put(IndexingJobStatus.SNAPSHOT_READY,
                 EnumSet.of(IndexingJobStatus.RUNNING, IndexingJobStatus.CANCELLED, IndexingJobStatus.FAILED));
         ALLOWED_TRANSITIONS.put(IndexingJobStatus.COMPLETED, EnumSet.noneOf(IndexingJobStatus.class));
         ALLOWED_TRANSITIONS.put(IndexingJobStatus.FAILED, EnumSet.noneOf(IndexingJobStatus.class));

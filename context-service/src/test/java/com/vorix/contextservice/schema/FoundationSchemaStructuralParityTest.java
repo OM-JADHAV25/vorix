@@ -81,7 +81,8 @@ class FoundationSchemaStructuralParityTest {
         );
         for (String migration : List.of(
                 "V2__context_jobs_idempotency_and_outbox.sql",
-                "V3__context_snapshots_symbols_chunks_and_vectors.sql"
+                "V3__context_snapshots_symbols_chunks_and_vectors.sql",
+                "V4__context_repository_snapshots_and_checkpoints.sql"
         )) {
             String sqlLower = readMigration(migration).toLowerCase(Locale.ROOT);
             for (String table : foundationTables) {

@@ -5,6 +5,7 @@ public enum IndexingJobStatus {
     QUEUED,
     RUNNING,
     RETRY_WAIT,
+    SNAPSHOT_READY,
     COMPLETED,
     FAILED,
     CANCELLED

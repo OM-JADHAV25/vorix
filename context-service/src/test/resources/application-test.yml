@@ -29,6 +29,8 @@ vorix:
       require-live-authority-precheck: false
     outbox:
       relay-enabled: false
+    staging:
+      orphan-cleanup-enabled: false
   security:
     revocation:
       require-bootstrap: false

@@ -53,6 +53,14 @@ public class ContextProperties {
     @NotNull
     private OutboxProperties outbox = new OutboxProperties();
 
+    @Valid
+    @NotNull
+    private StagingProperties staging = new StagingProperties();
+
+    @Valid
+    @NotNull
+    private SnapshotProperties snapshot = new SnapshotProperties();
+
     @Getter
     @Setter
     public static class VectorProperties {
@@ -194,5 +202,94 @@ public class ContextProperties {
         @DecimalMin("0.0")
         @DecimalMax("0.5")
         private double retryJitterFactor = 0.20;
+    }
+
+    @Getter
+    @Setter
+    public static class StagingProperties {
+        @NotBlank
+        private String root = System.getProperty("java.io.tmpdir") + "/vorix-context-staging";
+
+        private boolean orphanCleanupEnabled = true;
+
+        @NotNull
+        private Duration orphanCleanupInterval = Duration.ofMinutes(15);
+
+        @NotNull
+        private Duration orphanMaxAge = Duration.ofMinutes(30);
+
+        @NotNull
+        private Duration snapshotTtl = Duration.ofHours(6);
+
+        /**
+         * True when all Context Service replicas mount a shared persistent volume (RWX PVC / NFS / EFS)
+         * at staging.root. When false (independent per-replica local disks), a missing workspace on another
+         * replica fails closed without invalidating the source replica's READY database record (AUDIT-06).
+         */
+        private boolean sharedFilesystem = true;
+    }
+
+    @Getter
+    @Setter
+    public static class SnapshotProperties {
+        @Min(1)
+        @Max(300)
+        private int incrementalMaxChangedFiles = 150;
+
+        @Min(1)
+        @Max(50)
+        private int blobBatchSize = 50;
+
+        @NotNull
+        private Duration connectTimeout = Duration.ofSeconds(3);
+
+        @NotNull
+        private Duration readTimeout = Duration.ofSeconds(60);
+
+        @Min(1024)
+        private long maxCompressedBytes = 262_144_000L; // 250 MB
+
+        @Min(1024)
+        private long maxUncompressedBytes = 536_870_912L; // 512 MB
+
+        @Min(1024)
+        private long maxSingleFileBytes = 1_048_576L; // 1 MB
+
+        @Min(1)
+        @Max(500_000)
+        private int maxFileCount = 50_000;
+
+        @DecimalMin("1.0")
+        @DecimalMax("500.0")
+        private double maxCompressionRatio = 30.0;
+
+        @Min(1024)
+        private long ratioCheckMinUncompressedBytes = 1_048_576L; // 1 MB
+
+        @Min(1)
+        @Max(128)
+        private int maxDirectoryDepth = 32;
+
+        @Min(32)
+        @Max(1024)
+        private int maxPathLength = 512;
+
+        @Min(16)
+        @Max(255)
+        private int maxFilenameLength = 255;
+
+        @NotNull
+        private Duration maxExtractionDuration = Duration.ofMinutes(5);
+
+        @Min(100)
+        private int maxLineLengthChars = 10_000;
+
+        private boolean rejectDuplicateEntries = true;
+
+        private boolean rejectCaseCollisions = true;
+
+        private boolean rejectSymlinks = true;
+
+        private boolean stripSingleTopLevelDirectory = true;
     }
 }

@@ -72,4 +72,18 @@ class MigrationConventionsAndGuardrailsTest {
                 .contains("USING gin (search_tsv)")
                 .contains("USING gin (symbol_name gin_trgm_ops)");
     }
+
+    @Test
+    void shouldValidateV4SnapshotAndCheckpointGuardrails() throws IOException {
+        String v4 = FoundationSchemaStructuralParityTest.readMigration("V4__context_repository_snapshots_and_checkpoints.sql");
+        assertThat(v4)
+                .contains("CREATE TABLE context_repository_snapshots")
+                .contains("CREATE TABLE context_repository_snapshot_files")
+                .contains("CONSTRAINT uk_repo_snapshot_id_project UNIQUE (snapshot_id, project_id)")
+                .contains("CONSTRAINT uk_repo_snapshot_job_fence UNIQUE (job_id, fencing_token)")
+                .contains("CONSTRAINT fk_snapshot_files_snapshot_project")
+                .contains("SNAPSHOT_READY")
+                .contains("acquired_snapshot_id")
+                .contains("checkpoint_stage");
+    }
 }

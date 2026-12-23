@@ -56,6 +56,7 @@ public class IndexingJobExecutionEngine {
 
     public enum ExecutionOutcomeType {
         COMPLETED,
+        CHECKPOINTED_SNAPSHOT_READY,
         RETRY_SCHEDULED,
         FAILED_DEAD_LETTER,
         CANCELLED,
@@ -176,6 +177,27 @@ public class IndexingJobExecutionEngine {
         return reports;
     }
 
+    /**
+     * Claims SNAPSHOT_READY jobs atomically and executes a downstream (C5+) processor under the
+     * exact same C3 fencing, heartbeat, and live Q-F4 authority guarantees (AUDIT-02).
+     */
+    public List<JobExecutionReport> claimAndExecuteSnapshotReadyBatch(
+            String workerInstanceId,
+            IndexingJobProcessor downstreamProcessor
+    ) {
+        long leaseSeconds = Math.max(1L, contextProperties.getJobs().getLeaseDuration().toSeconds());
+        int batchSize = contextProperties.getJobs().getClaimBatchSize();
+        List<IndexingJobRecord> claimed = jobRepository.claimNextSnapshotReadyJobs(
+                workerInstanceId, leaseSeconds, batchSize);
+        metrics.recordJobsClaimed(claimed.size());
+
+        List<JobExecutionReport> reports = new ArrayList<>(claimed.size());
+        for (IndexingJobRecord job : claimed) {
+            reports.add(executeClaimedJob(job, workerInstanceId, downstreamProcessor));
+        }
+        return reports;
+    }
+
     public JobExecutionReport executeClaimedJob(
             IndexingJobRecord job,
             String workerInstanceId,
@@ -281,23 +303,29 @@ public class IndexingJobExecutionEngine {
             }
 
             if (outcome.success()) {
-                IndexingJobStateMachine.requireValidTransition(IndexingJobStatus.RUNNING, IndexingJobStatus.COMPLETED);
-                JobExecutionOutcome finalOutcome = outcome;
-                fenceResult = requiresNewTx.execute(status -> {
-                    JobFenceResult completed = jobRepository.markCompletedFencedInCurrentTx(
-                            job.jobId(), job.fencingToken(), workerInstanceId);
-                    if (completed == JobFenceResult.TRANSITIONED && finalOutcome.outboxEvent() != null) {
-                        outboxService.enqueueForOwnedJobInCurrentTransaction(
-                                job.jobId(), job.fencingToken(), workerInstanceId, finalOutcome.outboxEvent());
-                    }
-                    return completed;
-                });
-                if (fenceResult == JobFenceResult.TRANSITIONED) {
-                    outcomeType = ExecutionOutcomeType.COMPLETED;
-                    metrics.recordJobSucceeded();
+                if (outcome.checkpointedSnapshotId() != null) {
+                    // C4 durable checkpoint already committed atomically into SNAPSHOT_READY
+                    outcomeType = ExecutionOutcomeType.CHECKPOINTED_SNAPSHOT_READY;
+                    fenceResult = JobFenceResult.TRANSITIONED;
                 } else {
-                    outcomeType = ExecutionOutcomeType.LEASE_LOST;
-                    metrics.recordStaleFenceRejection("complete");
+                    IndexingJobStateMachine.requireValidTransition(IndexingJobStatus.RUNNING, IndexingJobStatus.COMPLETED);
+                    JobExecutionOutcome finalOutcome = outcome;
+                    fenceResult = requiresNewTx.execute(status -> {
+                        JobFenceResult completed = jobRepository.markCompletedFencedInCurrentTx(
+                                job.jobId(), job.fencingToken(), workerInstanceId);
+                        if (completed == JobFenceResult.TRANSITIONED && finalOutcome.outboxEvent() != null) {
+                            outboxService.enqueueForOwnedJobInCurrentTransaction(
+                                    job.jobId(), job.fencingToken(), workerInstanceId, finalOutcome.outboxEvent());
+                        }
+                        return completed;
+                    });
+                    if (fenceResult == JobFenceResult.TRANSITIONED) {
+                        outcomeType = ExecutionOutcomeType.COMPLETED;
+                        metrics.recordJobSucceeded();
+                    } else {
+                        outcomeType = ExecutionOutcomeType.LEASE_LOST;
+                        metrics.recordStaleFenceRejection("complete");
+                    }
                 }
             } else {
                 JobExecutionReport failureReport = handleFailureOutcome(job, workerInstanceId, outcome);
@@ -324,6 +352,20 @@ public class IndexingJobExecutionEngine {
             outcomeType = report.outcomeType();
             return report;
         } catch (JobLeaseLostException leaseLost) {
+            heartbeatFuture.cancel(false);
+            deadlineFuture.cancel(false);
+            leaseHandle.deactivate();
+            Thread.interrupted();
+
+            if (leaseHandle.getCancellationReason() == CancellationReason.LIFECYCLE_OR_AUTHORITY_REVOKED) {
+                JobExecutionReport cancelReport = handleFailureOutcome(
+                        job, workerInstanceId,
+                        JobExecutionOutcome.authorityRevoked(
+                                "AUTHORITY_REVOKED_DURING_EXECUTION",
+                                RetryBackoffPolicy.sanitizeDiagnosticDetail(leaseLost)));
+                outcomeType = cancelReport.outcomeType();
+                return cancelReport;
+            }
             metrics.recordStaleFenceRejection("lease_lost_exception");
             return new JobExecutionReport(job.jobId(), job.fencingToken(),
                     ExecutionOutcomeType.LEASE_LOST, JobFenceResult.STALE_FENCING_TOKEN_OR_LEASE_LOST);

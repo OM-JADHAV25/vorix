@@ -72,7 +72,7 @@ class ContextDatabaseMigrationAndParityIntegrationTest extends PostgresTestSuppo
                 .query(String.class)
                 .list();
 
-        assertThat(versions).containsExactly("1", "2", "3");
+        assertThat(versions).containsExactly("1", "2", "3", "4");
 
         DatabaseExtensionsStatus status = readinessService.inspectDatabaseReadiness();
         assertThat(status.isReady()).isTrue();

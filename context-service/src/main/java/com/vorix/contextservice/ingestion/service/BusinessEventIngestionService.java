@@ -28,6 +28,7 @@ import com.vorix.contextservice.persistence.repository.ContextFoundationJdbcRepo
 import com.vorix.contextservice.persistence.repository.ContextFoundationJdbcRepository.LockedRepositoryState;
 import com.vorix.contextservice.persistence.repository.IndexingJobJdbcRepository;
 import com.vorix.contextservice.persistence.repository.IndexingJobJdbcRepository.EnqueueJobCommand;
+import com.vorix.contextservice.persistence.repository.RepositorySnapshotJdbcRepository;
 import com.vorix.contextservice.security.correlation.CorrelationIdFilter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -63,6 +64,7 @@ public class BusinessEventIngestionService {
     private final DualIdempotencyExecutor dualIdempotencyExecutor;
     private final ContextFoundationJdbcRepository foundationRepository;
     private final IndexingJobJdbcRepository jobRepository;
+    private final RepositorySnapshotJdbcRepository snapshotRepository;
     private final ContextProperties contextProperties;
     private final ContextIngestionAndJobMetrics metrics;
 
@@ -174,6 +176,9 @@ public class BusinessEventIngestionService {
             jobRepository.cancelJobsForRepositoryUpToVersionInCurrentTx(
                     p.repositoryId(), p.linkVersion() - 1L, true, "SUPERSEDED_LINK_VERSION"
             );
+            snapshotRepository.invalidateSnapshotsForRepositoryUpToVersionInCurrentTx(
+                    p.repositoryId(), p.linkVersion() - 1L, "SUPERSEDED_LINK_VERSION"
+            );
             foundationRepository.revokeGenerationsAndClearBranchesForRepositoryUpToVersion(
                     p.repositoryId(), p.linkVersion() - 1L
             );
@@ -241,6 +246,9 @@ public class BusinessEventIngestionService {
         }
         int cancelled = jobRepository.cancelJobsForRepositoryUpToVersionInCurrentTx(
                 p.repositoryId(), p.linkVersion(), true, "REPOSITORY_UNLINKED"
+        );
+        snapshotRepository.invalidateSnapshotsForRepositoryUpToVersionInCurrentTx(
+                p.repositoryId(), p.linkVersion(), "REPOSITORY_UNLINKED"
         );
         int revoked = foundationRepository.revokeGenerationsAndClearBranchesForRepositoryUpToVersion(
                 p.repositoryId(), p.linkVersion()
@@ -408,12 +416,14 @@ public class BusinessEventIngestionService {
 
         if (targetStatus == ProjectLifecycleStatus.SOFT_DELETED || targetStatus == ProjectLifecycleStatus.HARD_DELETED) {
             int cancelled = jobRepository.cancelJobsForProjectInCurrentTx(projectId, true, "PROJECT_DELETED");
+            snapshotRepository.invalidateSnapshotsForProjectInCurrentTx(projectId, "PROJECT_DELETED");
             int revoked = foundationRepository.revokeGenerationsAndClearBranchesForProject(projectId);
             log.info("Processed {} for projectId={} v={}: cancelledJobs={}, revokedGenerations={}",
                     envelope.eventType(), projectId, incomingVersion, cancelled, revoked);
         } else if (targetStatus == ProjectLifecycleStatus.ARCHIVED) {
             // AUDIT-04: ARCHIVED projects forbid MUTATE_INDEX -> cancel running jobs and bump fencing_token too
             int cancelled = jobRepository.cancelJobsForProjectInCurrentTx(projectId, true, "PROJECT_ARCHIVED");
+            snapshotRepository.invalidateSnapshotsForProjectInCurrentTx(projectId, "PROJECT_ARCHIVED");
             log.info("Processed PROJECT_ARCHIVED for projectId={} v={}: cancelledJobs={}",
                     projectId, incomingVersion, cancelled);
         } else {
