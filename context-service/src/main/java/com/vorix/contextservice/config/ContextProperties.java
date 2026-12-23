@@ -1,10 +1,14 @@
 package com.vorix.contextservice.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -13,7 +17,7 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * Strongly typed runtime configuration for the Context Service foundation.
+ * Strongly typed runtime configuration for Context Service (C1 + C3).
  * Note: Q-F4 authorization decisions and active repository-version lookups are never cached;
  * no authorization cache properties are defined here.
  */
@@ -32,6 +36,10 @@ public class ContextProperties {
     @Valid
     @NotNull
     private VectorProperties vector = new VectorProperties();
+
+    @Valid
+    @NotNull
+    private KafkaIngestionProperties kafka = new KafkaIngestionProperties();
 
     @Valid
     @NotNull
@@ -55,10 +63,58 @@ public class ContextProperties {
 
     @Getter
     @Setter
+    public static class KafkaIngestionProperties {
+        @NotBlank
+        @Pattern(regexp = "\\A[A-Za-z0-9][A-Za-z0-9._-]{1,127}\\z")
+        private String consumerGroup = "context-service-ingestion";
+
+        private boolean consumersEnabled = false;
+
+        @NotBlank
+        private String repositoryEventsTopic = "vorix.git.repository.events";
+
+        @NotBlank
+        private String projectLifecycleTopic = "vorix.project.lifecycle";
+
+        @Min(1)
+        @Max(16)
+        private int concurrency = 2;
+
+        @NotBlank
+        @Pattern(regexp = "\\A(earliest|latest)\\z")
+        private String autoOffsetReset = "earliest";
+
+        @Min(1)
+        @Max(500)
+        private int maxPollRecords = 50;
+
+        @NotNull
+        private Duration persistenceRetryBackoff = Duration.ofSeconds(1);
+
+        @Min(0)
+        @Max(20)
+        private long persistenceMaxRetries = 3L;
+
+        @NotNull
+        private Duration recoveryProbeInterval = Duration.ofSeconds(2);
+
+        private boolean dlqEnabled = true;
+
+        @NotNull
+        private Duration dlqSendTimeout = Duration.ofSeconds(5);
+    }
+
+    @Getter
+    @Setter
     public static class WorkersProperties {
         @Min(1)
         @Max(64)
         private int concurrency = 4;
+
+        private boolean pollEnabled = true;
+
+        @NotNull
+        private Duration pollInterval = Duration.ofSeconds(2);
     }
 
     @Getter
@@ -83,6 +139,28 @@ public class ContextProperties {
         @Min(1)
         @Max(100)
         private int claimBatchSize = 4;
+
+        @NotNull
+        private Duration retryInitialDelay = Duration.ofSeconds(5);
+
+        @NotNull
+        private Duration retryMaxDelay = Duration.ofMinutes(10);
+
+        @DecimalMin("0.0")
+        @DecimalMax("0.5")
+        private double retryJitterFactor = 0.20;
+
+        @NotNull
+        private Duration deferredMaxWait = Duration.ofMinutes(15);
+
+        private boolean requireLiveAuthorityPrecheck = true;
+
+        @AssertTrue(message = "vorix.context.jobs.heartbeat-interval must be strictly shorter than lease-duration")
+        public boolean isHeartbeatShorterThanLease() {
+            return heartbeatInterval != null && leaseDuration != null
+                    && !heartbeatInterval.isNegative() && !heartbeatInterval.isZero()
+                    && heartbeatInterval.compareTo(leaseDuration) < 0;
+        }
     }
 
     @Getter
@@ -103,5 +181,18 @@ public class ContextProperties {
 
         @NotNull
         private Duration pollInterval = Duration.ofSeconds(5);
+
+        @NotNull
+        private Duration sendTimeout = Duration.ofSeconds(5);
+
+        @NotNull
+        private Duration retryInitialDelay = Duration.ofSeconds(2);
+
+        @NotNull
+        private Duration retryMaxDelay = Duration.ofMinutes(5);
+
+        @DecimalMin("0.0")
+        @DecimalMax("0.5")
+        private double retryJitterFactor = 0.20;
     }
 }

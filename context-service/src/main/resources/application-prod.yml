@@ -23,6 +23,13 @@ management:
       show-values: never
 
 vorix:
+  context:
+    kafka:
+      consumers-enabled: ${VORIX_CONTEXT_KAFKA_CONSUMERS_ENABLED:true}
+    workers:
+      poll-enabled: ${VORIX_CONTEXT_WORKER_POLL_ENABLED:true}
+    outbox:
+      relay-enabled: ${VORIX_CONTEXT_OUTBOX_RELAY_ENABLED:true}
   security:
     revocation:
       require-bootstrap: true

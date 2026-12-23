@@ -41,7 +41,7 @@ management:
         liveness:
           include: livenessState,ping
         readiness:
-          include: readinessState,db,contextDatabaseExtensions,revocationSecurity,jwksState
+          include: readinessState,db,contextDatabaseExtensions,revocationSecurity,jwksState,contextAsyncEngine
     env:
       show-values: never
     configprops:
@@ -57,8 +57,23 @@ vorix:
     staging-dir: ${VORIX_CONTEXT_STAGING_DIR:${java.io.tmpdir}/vorix-context-staging}
     vector:
       default-dimensions: ${VORIX_CONTEXT_VECTOR_DIMENSIONS:1024}
+    kafka:
+      consumer-group: ${VORIX_CONTEXT_KAFKA_CONSUMER_GROUP:context-service-ingestion}
+      consumers-enabled: ${VORIX_CONTEXT_KAFKA_CONSUMERS_ENABLED:true}
+      repository-events-topic: ${VORIX_KAFKA_REPO_EVENTS_TOPIC:vorix.git.repository.events}
+      project-lifecycle-topic: ${VORIX_KAFKA_PROJECT_LIFECYCLE_TOPIC:vorix.project.lifecycle}
+      concurrency: ${VORIX_CONTEXT_KAFKA_CONCURRENCY:2}
+      auto-offset-reset: ${VORIX_CONTEXT_KAFKA_AUTO_OFFSET_RESET:earliest}
+      max-poll-records: ${VORIX_CONTEXT_KAFKA_MAX_POLL_RECORDS:50}
+      persistence-retry-backoff: ${VORIX_CONTEXT_KAFKA_PERSISTENCE_RETRY_BACKOFF:1s}
+      persistence-max-retries: ${VORIX_CONTEXT_KAFKA_PERSISTENCE_MAX_RETRIES:3}
+      recovery-probe-interval: ${VORIX_CONTEXT_KAFKA_RECOVERY_PROBE_INTERVAL:2s}
+      dlq-enabled: ${VORIX_CONTEXT_KAFKA_DLQ_ENABLED:true}
+      dlq-send-timeout: ${VORIX_CONTEXT_KAFKA_DLQ_SEND_TIMEOUT:5s}
     workers:
       concurrency: ${VORIX_CONTEXT_WORKER_CONCURRENCY:4}
+      poll-enabled: ${VORIX_CONTEXT_WORKER_POLL_ENABLED:true}
+      poll-interval: ${VORIX_CONTEXT_WORKER_POLL_INTERVAL:2s}
     jobs:
       lease-duration: ${VORIX_CONTEXT_JOB_LEASE_DURATION:90s}
       heartbeat-interval: ${VORIX_CONTEXT_JOB_HEARTBEAT_INTERVAL:25s}
@@ -66,12 +81,21 @@ vorix:
       max-attempts: ${VORIX_CONTEXT_JOB_MAX_ATTEMPTS:5}
       recovery-interval: ${VORIX_CONTEXT_JOB_RECOVERY_INTERVAL:30s}
       claim-batch-size: ${VORIX_CONTEXT_JOB_CLAIM_BATCH_SIZE:4}
+      retry-initial-delay: ${VORIX_CONTEXT_JOB_RETRY_INITIAL_DELAY:5s}
+      retry-max-delay: ${VORIX_CONTEXT_JOB_RETRY_MAX_DELAY:10m}
+      retry-jitter-factor: ${VORIX_CONTEXT_JOB_RETRY_JITTER:0.20}
+      deferred-max-wait: ${VORIX_CONTEXT_JOB_DEFERRED_MAX_WAIT:15m}
+      require-live-authority-precheck: ${VORIX_CONTEXT_JOB_REQUIRE_LIVE_AUTHORITY_PRECHECK:true}
     outbox:
       relay-enabled: ${VORIX_CONTEXT_OUTBOX_RELAY_ENABLED:false}
       lease-duration: ${VORIX_CONTEXT_OUTBOX_LEASE_DURATION:45s}
       batch-size: ${VORIX_CONTEXT_OUTBOX_BATCH_SIZE:20}
       max-attempts: ${VORIX_CONTEXT_OUTBOX_MAX_ATTEMPTS:10}
       poll-interval: ${VORIX_CONTEXT_OUTBOX_POLL_INTERVAL:5s}
+      send-timeout: ${VORIX_CONTEXT_OUTBOX_SEND_TIMEOUT:5s}
+      retry-initial-delay: ${VORIX_CONTEXT_OUTBOX_RETRY_INITIAL_DELAY:2s}
+      retry-max-delay: ${VORIX_CONTEXT_OUTBOX_RETRY_MAX_DELAY:5m}
+      retry-jitter-factor: ${VORIX_CONTEXT_OUTBOX_RETRY_JITTER:0.20}
   security:
     jwt:
       issuer: ${VORIX_JWT_ISSUER:https://auth.vorix.internal}

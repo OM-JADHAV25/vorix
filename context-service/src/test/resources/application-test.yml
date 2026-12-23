@@ -20,6 +20,15 @@ management:
 vorix:
   instance:
     id: context-service-test-1
+  context:
+    kafka:
+      consumers-enabled: false
+    workers:
+      poll-enabled: false
+    jobs:
+      require-live-authority-precheck: false
+    outbox:
+      relay-enabled: false
   security:
     revocation:
       require-bootstrap: false

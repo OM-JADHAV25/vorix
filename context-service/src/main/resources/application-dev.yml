@@ -6,6 +6,13 @@ spring:
     driver-class-name: org.postgresql.Driver
 
 vorix:
+  context:
+    kafka:
+      consumers-enabled: ${VORIX_CONTEXT_KAFKA_CONSUMERS_ENABLED:false}
+    workers:
+      poll-enabled: ${VORIX_CONTEXT_WORKER_POLL_ENABLED:false}
+    outbox:
+      relay-enabled: ${VORIX_CONTEXT_OUTBOX_RELAY_ENABLED:false}
   security:
     revocation:
       require-bootstrap: ${VORIX_REVOCATION_REQUIRE_BOOTSTRAP:false}
